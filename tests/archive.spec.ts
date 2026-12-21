@@ -141,12 +141,18 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await paste(
       '<h1>第一章</h1><p>正文 <em>Mixed</em> <ruby>字<rt>じ</rt></ruby></p><blockquote>Quote</blockquote><figure><img src="data:image/png;base64,' +
         png +
-        '"><figcaption>Pasted caption</figcaption></figure><h3>Last</h3>',
+        '"><figcaption>Pasted caption</figcaption></figure><ul><li><p>First bullet</p></li><li><p>Second bullet</p></li></ul><ol><li><p>First numbered item</p></li></ol><h3>Last</h3>',
     );
     await expect(body.locator("img")).toHaveCount(1);
     await expect(body.locator("h2")).toHaveText("第一章");
     await expect(body.locator("h2")).toHaveCSS("font-weight", "700");
     await expect(body).toHaveCSS("font-family", /Noto Sans/);
+    for (const list of ["ul", "ol"]) {
+      const item = body.locator(`${list} > li > p`).first();
+      await expect(item).toHaveCSS("margin-block-start", "0px");
+      await expect(item).toHaveCSS("margin-block-end", "0px");
+    }
+    await expect(body.locator(":scope > p").first()).toHaveCSS("margin-block-start", "18px");
     await body.focus();
     await expect(body).toHaveCSS("outline-style", "none");
     await expect(body).toHaveCSS("caret-color", "rgb(45, 212, 191)");
@@ -217,6 +223,13 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await expect(page.locator("article em")).toHaveText("Mixed");
     await expect(page.locator("article rt")).toHaveText("じ");
     await expect(page.locator("article blockquote")).toContainText("Quote");
+    const prose = page.locator("article .prose");
+    for (const list of ["ul", "ol"]) {
+      const item = prose.locator(`${list} > li > p`).first();
+      await expect(item).toHaveCSS("margin-block-start", "0px");
+      await expect(item).toHaveCSS("margin-block-end", "0px");
+    }
+    await expect(prose.locator(":scope > p").first()).toHaveCSS("margin-block-start", "18px");
     await widths();
     await page
       .getByPlaceholder("Write a private comment…")

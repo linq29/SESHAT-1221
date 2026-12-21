@@ -54,9 +54,7 @@
   --destructive-foreground: #fff;
   --border: #000;
   --input: #fff;
-}
 
-:root {
   --ui: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
   --mono: ui-monospace, Menlo, Consolas, "Courier New", monospace;
   --sc: "Noto Sans SC", "PingFang SC", "Microsoft YaHei";
@@ -160,10 +158,14 @@ main {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+.row,
+.brand {
   flex-wrap: wrap;
 }
 .brand {
   font-size: 22px;
+  font-weight: 800;
   letter-spacing: -1px;
 }
 .brand svg.lucide {
@@ -176,22 +178,24 @@ main {
 }
 .banner,
 .panel {
-  background: white;
   border: 2px solid;
   box-shadow: 6px 6px;
-  padding: 24px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.panel {
+  background: white;
+  padding: 24px;
 }
 .banner {
   background: var(--primary);
   margin: 28px 0 22px;
   justify-content: space-between;
   padding: 10px 3%;
-  flex-wrap: nowrap;
 }
 .banner h1 {
   font-size: clamp(32px, 4.5vw, 60px);
+  font-weight: 800;
   letter-spacing: -0.045em;
 }
 .banner img {
@@ -218,13 +222,16 @@ main {
 .archive td:nth-child(3),
 .archive td:nth-child(4) {
   white-space: normal;
-  text-align: left;
   overflow-wrap: anywhere;
   font: 15px/1.5 var(--sans);
 }
 .archive td:nth-child(3) {
-  width: auto;
+  text-align: left;
   font-weight: 650;
+}
+.archive :is(th, td):nth-child(3) {
+  width: auto;
+  min-width: 185px;
 }
 .archive :is(td, th):nth-child(4) {
   text-align: left;
@@ -261,12 +268,15 @@ main {
 .compose,
 .reading {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
   gap: 24px;
   align-items: start;
 }
+.compose {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
 .compose label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
   font-weight: 600;
@@ -276,8 +286,7 @@ main {
   min-width: 0;
   font-weight: 400;
 }
-.compose aside,
-.compose label {
+.compose aside {
   grid-template-columns: minmax(0, 1fr);
 }
 .paper input {
@@ -369,16 +378,12 @@ summary {
 }
 .prose :is(ul, ol) {
   padding-inline-start: 1.5em;
+}
+.prose ul {
   list-style: disc;
 }
 .prose ol {
   list-style: decimal;
-}
-.prose li {
-  margin: 0;
-}
-.prose :is(h2, h3, h4, h5, h6) {
-  font-weight: 700;
 }
 .prose h2 {
   font-size: 1.5em;
@@ -388,10 +393,6 @@ summary {
 }
 .prose h4 {
   font-size: 1.15em;
-}
-.prose table {
-  width: 100%;
-  table-layout: fixed;
 }
 .prose .ProseMirror-selectednode {
   outline: 3px solid var(--primary);
@@ -407,6 +408,9 @@ article .prose {
 .prose p {
   margin: 1em 0;
 }
+.prose li > p {
+  margin-block: 0;
+}
 .sns-prose p {
   min-height: 1.9em;
   margin: 0;
@@ -414,6 +418,7 @@ article .prose {
 }
 .prose :is(h2, h3, h4, h5, h6) {
   font-family: var(--sans);
+  font-weight: 700;
   line-height: 1.4;
   margin: 1.6em 0 0.6em;
   scroll-margin-top: 35px;
@@ -460,17 +465,15 @@ article .prose figcaption:empty {
   pointer-events: none;
 }
 .prose table {
-  border-collapse: collapse;
+  width: 100%;
   max-width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
 }
 .prose td,
 .prose th {
   border: 1px solid;
   padding: 4px;
-}
-.archive :is(th, td):nth-child(3) {
-  width: auto;
-  min-width: 185px;
 }
 
 .wrapped-title a {
@@ -499,10 +502,6 @@ article .prose figcaption:empty {
   font-size: 14px;
   padding-inline: 10px;
   gap: 0;
-}
-.brand,
-.banner h1 {
-  font-weight: 800;
 }
 @media (min-width: 901px) and (max-width: 1050px) {
   .archive :is(th, td) {
