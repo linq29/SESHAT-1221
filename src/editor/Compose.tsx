@@ -1,20 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
 import { Plus, ArrowLeft, Save, Images } from "lucide-react";
 import { Checkbox } from "@/components/retroui/Checkbox";
 import { Popover } from "@/components/retroui/Popover";
+import { api, media, report, upload } from "../api";
 import {
   type Article,
   type Config,
-  api,
   langs,
-  media,
-  report,
-  upload,
-} from "./model";
-import { Button, Input, Pick, Switch, useDialog } from "./ui";
+} from "../model";
+import { Button, Input, Pick, Switch, useDialog } from "../ui";
 import { RichText, type ImportImage } from "./RichText";
+import { DatePicker } from "./DatePicker";
 
 export function Compose({
   initial,
@@ -22,15 +20,20 @@ export function Compose({
   configure,
   translation,
   leave,
+  goHome,
 }: {
   initial: Article;
   cfg: Config;
   configure: (c: Config) => void;
   translation: boolean;
-  leave: (a: Article, tr: boolean) => void;
+  leave: (a: Article, tr: boolean, home?: boolean) => void;
+  goHome: RefObject<(() => void) | null>;
 }) {
   const [a, show] = useState(initial),
     [tr, toggle] = useState(translation);
+  const [session] = useState(() =>
+    crypto.getRandomValues(new Uint32Array(4)).join("-"),
+  );
   const [state, status] = useState(a.id ? "Saved" : "New draft"),
     [busy, lock] = useState(false);
   const [duplicate, notice] = useState<number | null>(null);
@@ -46,6 +49,7 @@ export function Compose({
     timer: 0,
     pending: 0,
     exiting: false,
+    cancelling: false,
     queue: Promise.resolve(),
   }).current;
   function change(p: Partial<Article>) {
@@ -60,14 +64,15 @@ export function Compose({
   function flush(finish = false) {
     clearTimeout(data.timer);
     const work = data.queue.then(async () => {
-      if (!finish && data.version === data.saved) return;
+      if (data.cancelling || (!finish && data.version === data.saved)) return;
       const version = data.version;
       status("Saving…");
       try {
-        const saved = await api<Article>(
-          "save",
-          finish ? { ...data.doc, status: "archive" } : data.doc,
-        );
+        const saved = await api<Article>("editSave", {
+          session,
+          finish,
+          article: finish ? { ...data.doc, status: "archive" } : data.doc,
+        });
         const { id, revision, created, updated } = saved;
         data.doc =
           version === data.version
@@ -91,20 +96,36 @@ export function Compose({
     data.queue = work.catch(() => {});
     return work;
   }
-  async function exit(finish: boolean, quit = false) {
+  async function exit(action: "done" | "back" | "cancel" | "quit" | "home") {
     if (data.exiting || data.pending) return;
     data.exiting = true;
+    data.cancelling = action === "cancel";
     lock(true);
     try {
-      await flush(finish);
+      if (data.cancelling) {
+        clearTimeout(data.timer);
+        await data.queue;
+        const restored =
+          data.saved && data.doc.id
+            ? await api<Article | null>("cancelEdit", {
+                id: data.doc.id,
+                revision: data.doc.revision,
+                session,
+              })
+            : initial;
+        leave(restored ?? initial, translation);
+        return;
+      }
+      await flush(action === "done");
       while (data.saved !== data.version) await flush();
       if (data.pending) return;
-      if (quit) await getCurrentWindow().destroy();
-      else leave(data.doc, tr);
+      if (action === "quit") await getCurrentWindow().destroy();
+      else leave(data.doc, tr, action === "home");
     } catch (e) {
       report(e);
     } finally {
       data.exiting = false;
+      data.cancelling = false;
       lock(false);
     }
   }
@@ -112,7 +133,7 @@ export function Compose({
     const unlisten = isTauri()
       ? getCurrentWindow().onCloseRequested((e) => {
           e.preventDefault();
-          void exit(false, true);
+          void exit("quit");
         })
       : null;
     return () => {
@@ -120,6 +141,14 @@ export function Compose({
       unlisten?.then((fn) => fn());
     };
   }, []);
+  useEffect(() => {
+    goHome.current = () => {
+      void exit("home");
+    };
+    return () => {
+      goHome.current = null;
+    };
+  });
   useEffect(() => {
     let active = true;
     notice(null);
@@ -136,10 +165,12 @@ export function Compose({
       active = false;
     };
   }, [a.url, a.id]);
-  const add: ImportImage = async (file, done) => {
+  const add: ImportImage = async (source) => {
     count(++data.pending);
     try {
-      done(await upload(file));
+      return typeof source === "string"
+        ? await api<string>("importImage", { url: source })
+        : await upload(source);
     } catch (err) {
       report("Image not saved. " + String(err));
     } finally {
@@ -149,22 +180,27 @@ export function Compose({
   const sns = a.typeId === cfg.categoryIds.types.SNS;
   const field = (
     key:
-      "title" | "translated" | "url" | "source" | "author" | "handle" | "date",
+      | "title"
+      | "subtitle"
+      | "translated"
+      | "url"
+      | "source"
+      | "author"
+      | "handle",
     name: string,
   ) => (
     <label>
       {name}
       <Input
         lang={
-          key === "title"
+          key === "title" || key === "subtitle"
             ? langs[a.lang]
             : key === "translated"
               ? "zh-CN"
               : "en"
         }
-        value={a[key]}
+        value={a[key] ?? ""}
         placeholder={key === "title" && sns ? "Optional for SNS" : name}
-        type={key === "date" ? "date" : "text"}
         onChange={(e) => change({ [key]: e.target.value })}
       />
     </label>
@@ -184,13 +220,28 @@ export function Compose({
       />
     </label>
   );
+  const actions = () => (
+    <>
+      <Button
+        variant="outline"
+        disabled={busy || !!pending}
+        onClick={() => exit("cancel")}
+      >
+        Cancel
+      </Button>
+      <Button disabled={busy || !!pending} onClick={() => exit("done")}>
+        <Save />
+        Done
+      </Button>
+    </>
+  );
   return (
     <>
       <div className="row actions">
         <Button
           variant="outline"
           disabled={busy || !!pending}
-          onClick={() => exit(false)}
+          onClick={() => exit("back")}
         >
           <ArrowLeft />
           Back
@@ -198,10 +249,7 @@ export function Compose({
         <small className="grow text-right wrap-anywhere" role="status">
           {pending ? "Saving images…" : state}
         </small>
-        <Button disabled={busy || !!pending} onClick={() => exit(true)}>
-          <Save />
-          {a.status === "draft" ? "Add to archive" : "Done"}
-        </Button>
+        {actions()}
       </div>
       <div className="compose" inert={busy}>
         <section className="panel paper">
@@ -210,13 +258,15 @@ export function Compose({
             change={(s) => toggle(s === "translation")}
             items={{ original: "Original", translation: "Translation" }}
           />
-          <div className="my-5">
+          <div className="my-5 grid gap-3">
             {tr
               ? field("translated", "Translated title")
               : field("title", "Original title")}
+            {!tr && field("subtitle", "Subtitle")}
           </div>
           <RichText
             hidden={tr}
+            sns={sns}
             lang={langs[a.lang]}
             initial={initial.body}
             change={(body) => change({ body })}
@@ -224,6 +274,7 @@ export function Compose({
           />
           <RichText
             hidden={!tr}
+            sns={sns}
             lang="zh-CN"
             initial={initial.translation}
             change={(translation) => change({ translation })}
@@ -264,7 +315,10 @@ export function Compose({
           {other && field("source", "Other source")}
           {field("author", "Author(s)")}
           {sns && field("handle", "Account handle")}
-          {field("date", "Published")}
+          <DatePicker
+            value={a.date ?? ""}
+            change={(date) => change({ date })}
+          />
           <label>
             Primary topic
             <Pick
@@ -359,7 +413,10 @@ export function Compose({
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) add(f, (cover) => change({ cover }));
+              if (f)
+                void add(f).then((cover) => {
+                  if (cover) change({ cover });
+                });
               e.target.value = "";
             }}
           />
@@ -372,6 +429,12 @@ export function Compose({
             </>
           )}
         </aside>
+      </div>
+      <div
+        className="row actions justify-end"
+        aria-label="Editor footer actions"
+      >
+        {actions()}
       </div>
       {dialog}
     </>

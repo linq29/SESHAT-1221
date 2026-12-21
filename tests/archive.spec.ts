@@ -10,7 +10,6 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     queue.shift()!(line),
   );
   const errors: string[] = [];
-  const embedded: string[] = [];
   const calls: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
 
@@ -38,7 +37,6 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     });
     await page.route("**/*", (route) => {
       const u = new URL(route.request().url());
-      if (u.host === "example.invalid") embedded.push(u.href);
       if (u.host !== "test.local") return route.abort();
       return route.fulfill({
         path: resolve(
@@ -74,21 +72,42 @@ test("capture, read, manage and restore offline", async ({ page }) => {
               width +
               ".png",
           });
-        expect(
-          await page.evaluate(() => document.documentElement.scrollWidth),
-          String(width),
+        await expect.poll(
+          () => page.evaluate(() => document.documentElement.scrollWidth),
+          { message: `No page overflow at ${width}px` },
         ).toBeLessThanOrEqual(width);
       }
       await page.setViewportSize({ width: 1240, height: 850 });
     }
     await expect(page.getByText("Archive is empty")).toBeVisible();
+    await expect(page.locator(".filters [role=combobox]")).toHaveText([
+      /^All types/,
+      /^All topics/,
+      /^Languages/,
+      /^Added/,
+    ]);
     await widths();
+    const languageFilter = page.getByRole("combobox", { name: "Language" });
+    await languageFilter.click();
+    await expect(page.getByRole("option", { name: "JA" })).toBeVisible();
+    await expect(page.getByRole("option", { name: "TC" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(languageFilter).toHaveAttribute("aria-expanded", "false");
     await page.keyboard.press("Tab");
     await expect(page.locator(":focus-visible")).toHaveCount(1);
     await btn("New article").hover();
     await btn("New article").click();
     await pick("Language", "JA");
     await page.getByPlaceholder("Original URL").fill("https://example.org/one");
+    await page.getByPlaceholder("Subtitle").fill("Secondary title");
+    await page.getByPlaceholder("Author(s)").fill("Example Author");
+    await pick("Source", "Zenn");
+    await btn("Published date").click();
+    const date = page.getByRole("textbox", { name: "Date (YYYY-MM-DD)" });
+    await expect(date).toHaveCSS("font-family", /IBM Plex Sans/);
+    await date.fill("2026-12-20");
+    await date.press("Enter");
+    await expect(btn("Published date")).toContainText("2026-12-20");
     await page
       .getByPlaceholder("Original title")
       .fill("原文 · 資料 " + "LongTitle".repeat(14));
@@ -112,22 +131,34 @@ test("capture, read, manage and restore offline", async ({ page }) => {
           }),
         );
       }, html);
+    const png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
     await paste(
-      '<h1>第一章</h1><p>正文 <em>Mixed</em> <ruby>字<rt>じ</rt></ruby></p><blockquote>Quote</blockquote><img src="https://example.invalid/test.png"><h3>Last</h3>',
+      '<h1>第一章</h1><p>正文 <em>Mixed</em> <ruby>字<rt>じ</rt></ruby></p><blockquote>Quote</blockquote><figure><img src="data:image/png;base64,' +
+        png +
+        '"><figcaption>Pasted caption</figcaption></figure><h3>Last</h3>',
     );
-    await expect(body.locator("img")).toHaveCount(0);
+    await expect(body.locator("img")).toHaveCount(1);
     await expect(body.locator("h2")).toHaveText("第一章");
-    expect(calls).not.toContain("upload");
+    await expect(body.locator("h2")).toHaveCSS("font-weight", "700");
+    await expect(body).toHaveCSS("font-family", /Noto Sans/);
+    await body.focus();
+    await expect(body).toHaveCSS("box-shadow", "none");
     await page
       .locator(".toolbar:visible input[type=file]")
       .setInputFiles("src-tauri/icons/32x32.png");
-    await expect(body.locator("img")).toHaveCount(1);
+    await expect(body.locator("img")).toHaveCount(2);
+    await body
+      .locator("figcaption")
+      .filter({ hasNotText: /Pasted caption/ })
+      .click();
+    await page.keyboard.insertText("Manual caption");
     await tab("Translation").click();
     await page.getByPlaceholder("Translated title").fill("译文");
     await paste("<h2>开篇</h2><p>翻译。</p><h3>结束</h3>");
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await widths();
-    await btn("Add to archive").click();
+    await btn("Done").first().click();
     await expect(page.locator("article")).toHaveAttribute("lang", "zh-CN");
     await tab("Original").click();
     await page.getByRole("link", { name: "Last" }).click();
@@ -139,20 +170,71 @@ test("capture, read, manage and restore offline", async ({ page }) => {
       )
       .toBe(35);
     await expect(page.locator("nav .bg-primary")).toHaveText("Last");
-    await expect(page.locator("article img")).toHaveCount(1);
+    await expect(page.locator("article img")).toHaveCount(2);
+    await expect(page.locator("article figcaption")).toHaveText([
+      "Pasted caption",
+      "Manual caption",
+    ]);
+    await expect(page.locator("article .prose")).toHaveCSS(
+      "font-family",
+      /Noto Serif/,
+    );
+    await expect(page.locator("article .subtitle")).toHaveText(
+      "Secondary title",
+    );
+    await expect(page.getByText("Example Author via Zenn")).toBeVisible();
+    await expect(page.getByText("Zenn", { exact: true })).toHaveCSS(
+      "font-weight",
+      "700",
+    );
+    await expect(btn("Source")).toHaveCSS(
+      "background-color",
+      "rgb(255, 248, 214)",
+    );
+    await expect(btn("Source")).toHaveCSS("border-top-width", "1px");
+    await expect(btn("Source")).toHaveCSS("border-left-width", "1px");
+    await btn("Page Top").click();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
     await expect(page.locator("article em")).toHaveText("Mixed");
     await expect(page.locator("article rt")).toHaveText("じ");
     await expect(page.locator("article blockquote")).toContainText("Quote");
-    expect(embedded).toEqual([]);
     await widths();
     await page
       .getByPlaceholder("Write a private comment…")
       .fill("Private note");
     await btn("Post comment").click();
     await expect(page.getByText("Private note")).toBeVisible();
+    await expect(page.getByText("Private note")).toHaveCSS(
+      "padding-top",
+      "16px",
+    );
+    await expect(page.locator(".comments")).toHaveCSS(
+      "font-family",
+      /Noto Sans SC/,
+    );
+    await expect(
+      page.locator(".comments").getByRole("button", { name: "Delete" }),
+    ).toHaveCSS("background-color", "rgb(255, 248, 214)");
     await btn("Pin").click();
     await expect(btn("Unpin")).toBeVisible();
-    await btn("Archive").click();
+    await btn("Edit").first().click();
+    await page.getByPlaceholder("Subtitle").fill("Discard this");
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await btn("Cancel").last().click();
+    await expect(page.locator("article .subtitle")).toHaveText(
+      "Secondary title",
+    );
+    await page.getByRole("link", { name: "SESHAT-1221" }).click();
+    await expect(
+      page.getByRole("columnheader", { name: "AUTHOR" }),
+    ).toBeVisible();
+    await expect(
+      page.locator(".pinned").getByRole("cell", { name: "Example Author" }),
+    ).toBeVisible();
+    await expect(page.locator(".pinned .topic-chip")).toHaveCSS(
+      "border-top-left-radius",
+      "999px",
+    );
     await expect(page.locator(".pinned")).toHaveCount(1);
     const link = page.locator(".pinned a");
     await expect(link).toHaveText("原文 · 資料 " + "LongTitle".repeat(14));
@@ -174,10 +256,32 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await btn("New article").click();
     await pick("Type", "SNS");
     await pick("Primary topic", "非常");
-    await page.getByPlaceholder("Account handle").fill("@user");
-    await body.fill("searchable post");
-    await btn("Add to archive").click();
+    await page.getByPlaceholder("Account handle").fill("user");
+    await pick("Source", "Bilibili");
+    await body.evaluate((el) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", "searchable post\n\nSecond line");
+      el.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await expect(body.locator("p")).toHaveText([
+      "searchable post",
+      "",
+      "Second line",
+    ]);
+    await btn("Done").first().click();
+    await expect(page.locator("article .sns-prose p")).toHaveText([
+      "searchable post",
+      "",
+      "Second line",
+    ]);
     await btn("Archive").click();
+    await expect(page.getByRole("cell", { name: "Bilibili" })).toBeVisible();
     const shortTitle = page.getByText("@user");
     await expect(shortTitle).toBeVisible();
     expect(
@@ -193,8 +297,8 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await btn("Restore").click();
     await expect(btn("Edit")).toBeVisible();
     await btn("Settings").click();
-    await btn("Rename News").click();
-    await page.getByRole("textbox", { name: "Rename News" }).fill("Press");
+    await btn("Rename NEWS").click();
+    await page.getByRole("textbox", { name: "Rename NEWS" }).fill("Press");
     await btn("Rename").click();
     await expect(btn("Rename Press")).toBeVisible();
     await btn("Move Press").press("ArrowDown");
@@ -242,11 +346,20 @@ test("capture, read, manage and restore offline", async ({ page }) => {
         }),
       );
     });
-    await expect.poll(() => calls.filter((c) => c === "upload").length).toBe(3);
+    await expect.poll(() => calls.filter((c) => c === "upload").length).toBe(4);
     await expect(body.locator("img")).toHaveCount(2);
-    await btn("Add to archive").click();
+    await btn("Done").first().click();
     await expect(page.getByText(/Save failed/)).toBeVisible();
+    await btn("Cancel").first().click();
+    await page.getByText("Incomplete").click();
+    await expect(body.locator("img")).toHaveCount(0);
     await btn("Back").click();
+    await expect(page.getByText("Incomplete")).toBeVisible();
+    await btn("New article").click();
+    await page.getByPlaceholder("Original title").fill("Discard new draft");
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await btn("Cancel").first().click();
+    await expect(page.getByText("Discard new draft")).toHaveCount(0);
     await expect(page.getByText("Incomplete")).toBeVisible();
     expect(errors).toEqual([]);
   } finally {

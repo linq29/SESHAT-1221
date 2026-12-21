@@ -4,15 +4,16 @@ use std::io::{self, BufRead};
 fn main() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
-    benten::init(root, true).unwrap();
+    seshat_1221::init(root, true).unwrap();
+    let mut editor = None;
     for line in io::stdin().lock().lines() {
         let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let op = request["op"].as_str().unwrap();
         let result = if op == "start" {
-            benten::run(root, "configRead", Value::Null)
+            seshat_1221::run(root, "configRead", Value::Null)
                 .map(|config| json!({"library":"Test Library","config":config}))
         } else {
-            benten::run(root, op, request["p"].clone())
+            seshat_1221::run_with_editor(root, op, request["p"].clone(), &mut editor)
         };
         println!(
             "{}",

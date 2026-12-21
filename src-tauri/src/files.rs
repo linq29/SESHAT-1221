@@ -1,7 +1,13 @@
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use std::io;
+use std::{
+    io::{self, Read},
+    net::{IpAddr, ToSocketAddrs},
+    time::Duration,
+};
 use zip::{write::SimpleFileOptions, ZipWriter};
+
+const IMAGE_LIMIT: usize = 20_000_000;
 
 pub fn valid(src: &str) -> bool {
     src.strip_prefix("/media/")
@@ -29,9 +35,88 @@ pub fn read(root: &Path, src: &str) -> Result<(String, Vec<u8>)> {
 }
 pub fn upload(root: &Path, data: &str) -> Result<Value> {
     ensure!(data.len() <= 26_666_668, "Image exceeds 20 MB.");
-    let bytes = STANDARD.decode(data)?;
-    ensure!(bytes.len() <= 20_000_000, "Image exceeds 20 MB.");
-    let size = imagesize::blob_size(&bytes)?;
+    store_image(root, &STANDARD.decode(data)?)
+}
+
+fn public_ip(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(ip) => !matches!(
+            ip.octets(),
+            [0 | 10 | 127 | 224..=255, ..]
+                | [100, 64..=127, ..]
+                | [169, 254, ..]
+                | [172, 16..=31, ..]
+                | [192, 0 | 168, ..]
+                | [192, 88, 99, _]
+                | [198, 18 | 19, ..]
+                | [198, 51, 100, _]
+                | [203, 0, 113, _]
+        ),
+        IpAddr::V6(ip) => {
+            let [first, second, ..] = ip.segments();
+            matches!(first, 0x2000..=0x3fff)
+                && first != 0x2002
+                && !(first == 0x2001 && (second < 0x0200 || second == 0xdb8))
+                && first != 0x3fff
+        }
+    }
+}
+
+pub fn import_image(root: &Path, source: &str) -> Result<Value> {
+    let mut url =
+        tauri::Url::parse(source).context("The clipboard did not contain accessible image data")?;
+    for _ in 0..=5 {
+        ensure!(
+            matches!(url.scheme(), "http" | "https")
+                && url.port().is_none()
+                && url.username().is_empty()
+                && url.password().is_none(),
+            "Use a public HTTP or HTTPS image URL."
+        );
+        let host = url.host_str().context("Missing image host")?;
+        let port = url.port_or_known_default().context("Missing image port")?;
+        let addresses = (host.trim_matches(['[', ']']), port)
+            .to_socket_addrs()?
+            .filter(|address| public_ip(address.ip()))
+            .collect::<Vec<_>>();
+        ensure!(!addresses.is_empty(), "Image host has no public address.");
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(12))
+            .resolve_to_addrs(host, &addresses)
+            .build()?;
+        let response = client
+            .get(url.clone())
+            .send()
+            .map_err(|error| error.without_url())?;
+        if response.status().is_redirection() {
+            let next = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .context("Missing image redirect")?;
+            url = url.join(next.to_str()?)?;
+            continue;
+        }
+        let response = response
+            .error_for_status()
+            .map_err(|error| error.without_url())?;
+        ensure!(
+            response.content_length().unwrap_or_default() <= IMAGE_LIMIT as u64,
+            "Image exceeds 20 MB."
+        );
+        let mut bytes = Vec::new();
+        response
+            .take(IMAGE_LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        return store_image(root, &bytes);
+    }
+    bail!("Too many image redirects.")
+}
+
+fn store_image(root: &Path, bytes: &[u8]) -> Result<Value> {
+    ensure!(bytes.len() <= IMAGE_LIMIT, "Image exceeds 20 MB.");
+    let size = imagesize::blob_size(bytes)?;
     ensure!(
         size.width.saturating_mul(size.height) <= 40_000_000 && size.width > 0 && size.height > 0,
         "Invalid dimensions or over 40 megapixels."
@@ -56,7 +141,7 @@ pub fn upload(root: &Path, data: &str) -> Result<Value> {
         "Library unavailable"
     );
     let mut temp = tempfile::NamedTempFile::new_in(&folder)?;
-    temp.write_all(&bytes)?;
+    temp.write_all(bytes)?;
     temp.persist_noclobber(folder.join(&name))?;
     Ok(json!(format!("/media/{name}")))
 }

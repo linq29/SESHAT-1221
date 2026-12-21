@@ -1,7 +1,7 @@
 use anyhow::Result;
-use benten::{files, init, run};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
+use seshat_1221::{files, init, run};
 use std::fs;
 use tempfile::tempdir;
 
@@ -32,7 +32,11 @@ fn portable_snapshot_and_name_migration() -> Result<()> {
     let article = run(&root, "get", json!({"id":128}))?;
     assert_eq!(article["primaryId"], cfg["categoryIds"]["topics"]["A"]);
     assert_eq!(article["extraIds"][0], cfg["categoryIds"]["topics"]["Lost"]);
-    assert_eq!(article["typeId"], cfg["categoryIds"]["types"]["News"]);
+    assert_eq!(article["typeId"], cfg["categoryIds"]["types"]["NEWS"]);
+    assert_eq!(
+        cfg["types"],
+        json!(["SNS", "NEWS", "INTV", "REVW", "JOUR", "REF", "Other"])
+    );
     let archive = dir.path().join("test.zip");
     files::backup(&root, &archive)?;
     let moved = dir.path().join("移動");
@@ -122,5 +126,39 @@ fn missing_and_unrelated_folders() -> Result<()> {
     assert!(!d.path().join("archive.sqlite3").exists());
     assert!(!files::valid("/media/../archive.sqlite3"));
     assert!(files::upload(d.path(), "xxxx").is_err());
+    assert!(files::import_image(d.path(), "http://127.0.0.1/picture.png").is_err());
+    Ok(())
+}
+
+#[test]
+fn existing_type_labels_keep_permanent_ids() -> Result<()> {
+    let root = tempdir()?;
+    init(root.path(), true)?;
+    let db = Connection::open(root.path().join("archive.sqlite3"))?;
+    let old = json!({
+        "types": ["SNS", "Journal", "News", "Custom"], "topics": [], "sources": [],
+        "categoryIds": {"types": {"SNS": "s", "Journal": "j", "News": "n", "Custom": "c"}, "topics": {}},
+        "typeIcons": {"s": "SNS", "j": "Journal", "n": "News"}
+    });
+    db.execute("UPDATE settings SET data=?", [old])?;
+    let doc = run(
+        root.path(),
+        "save",
+        json!({"typeId":"n","primaryId":"","extraIds":[],"status":"draft"}),
+    )?;
+    init(root.path(), false)?;
+    let cfg = run(root.path(), "configRead", Value::Null)?;
+    assert_eq!(
+        cfg["types"],
+        json!(["SNS", "REVW", "JOUR", "NEWS", "Custom"])
+    );
+    assert_eq!(cfg["categoryIds"]["types"]["NEWS"], "n");
+    assert_eq!(cfg["categoryIds"]["types"]["JOUR"], "j");
+    assert_eq!(cfg["categoryIds"]["types"]["Custom"], "c");
+    assert_eq!(cfg["typeIcons"]["n"], "NEWS");
+    assert_eq!(cfg["typeIcons"]["j"], "JOUR");
+    assert_eq!(run(root.path(), "get", json!({"id":doc["id"]}))?, doc);
+    init(root.path(), false)?;
+    assert_eq!(run(root.path(), "configRead", Value::Null)?, cfg);
     Ok(())
 }

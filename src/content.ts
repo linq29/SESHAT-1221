@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { media } from "./model";
+import { media } from "./api";
 const tags =
   "p h2 h3 h4 h5 h6 strong em b i u s a ul ol li br hr blockquote pre code img sup sub table thead tbody tr th td ruby rt rp figure figcaption".split(
     " ",
@@ -25,25 +25,39 @@ export function pasted(html: string) {
   const wrap = document.createElement("div");
   const template = document.createElement("template");
   template.innerHTML = html;
+  const sources = Array.from(
+    template.content.querySelectorAll("img"),
+    (img, index) => {
+      const src = img.getAttribute("src") ?? "";
+      img.removeAttribute("src");
+      img.removeAttribute("srcset");
+      img.setAttribute("data-clipboard-image", String(index));
+      return src;
+    },
+  );
+  template.content.querySelectorAll("picture").forEach((picture) => {
+    picture.replaceWith(...picture.querySelectorAll("img"));
+  });
   template.content
     .querySelectorAll(
-      "img,picture,source,video,audio,iframe,object,embed,link,style,script,svg",
+      "source,video,audio,iframe,object,embed,link,style,script,svg",
     )
-    .forEach((el) => {
-      const parent = el.closest("figure,p");
-      el.remove();
-      if (
-        parent &&
-        !parent.textContent?.trim() &&
-        !parent.querySelector("table,hr")
-      )
-        parent.remove();
-    });
+    .forEach((el) => el.remove());
   wrap.append(
     DOMPurify.sanitize(template.innerHTML, {
       RETURN_DOM_FRAGMENT: true,
       ALLOWED_TAGS: [...tags, "nav", "span", "h1", "div"],
-      ALLOWED_ATTR: ["style", "role", "href", "title", "rowspan", "colspan"],
+      ALLOWED_ATTR: [
+        "style",
+        "role",
+        "href",
+        "title",
+        "alt",
+        "rowspan",
+        "colspan",
+        "data-clipboard-image",
+      ],
+      ALLOW_DATA_ATTR: false,
     })!,
   );
   wrap.querySelectorAll("span").forEach((el) => {
@@ -65,5 +79,5 @@ export function pasted(html: string) {
     h.replaceWith(n);
   });
   wrap.querySelectorAll("[style]").forEach((el) => el.removeAttribute("style"));
-  return wrap;
+  return { wrap, sources };
 }

@@ -2,9 +2,9 @@ use anyhow::{bail, ensure, Context, Result};
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
 use serde_json::{json, Value};
 use std::{fs, io::Write, path::Path};
-use unicode_casefold::UnicodeCaseFold;
 mod categories;
 pub mod files;
+mod search;
 fn token() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
@@ -19,9 +19,6 @@ fn text(v: &Value) -> &str {
 }
 fn array(v: &Value) -> Result<&Vec<Value>> {
     v.as_array().context("Expected a list")
-}
-fn fold(s: &str) -> String {
-    s.case_fold().collect()
 }
 fn connect(root: &Path) -> Result<Connection> {
     let db = Connection::open_with_flags(
@@ -45,7 +42,7 @@ pub fn init(root: &Path, create: bool) -> Result<()> {
                     entry?.file_name().to_str(),
                     Some(".DS_Store" | "desktop.ini")
                 ),
-                "Choose an empty folder or an existing BENTEN library."
+                "Choose an empty folder or an existing SESHAT-1221 library."
             )
         }
         let tmp = tempfile::NamedTempFile::new_in(root)?;
@@ -120,6 +117,19 @@ fn clean(s: &str) -> String {
         .clean(s)
         .to_string()
 }
+const EDITABLE: &str = "body translation title subtitle translated primaryId extraIds author url date source lang typeId cover handle progress toc";
+
+fn plain_text(html: &Value) -> String {
+    scraper::Html::parse_fragment(text(html))
+        .root_element()
+        .text()
+        .collect()
+}
+
+fn untitled_sns(cfg: &Value, a: &Value) -> bool {
+    cfg["categoryIds"]["types"]["SNS"] == a["typeId"] && text(&a["title"]).trim().is_empty()
+}
+
 fn save(db: &Connection, cfg: &Value, mut a: Value, old: &Value) -> Result<Value> {
     let url = text(&a["url"]);
     ensure!(
@@ -144,25 +154,16 @@ fn save(db: &Connection, cfg: &Value, mut a: Value, old: &Value) -> Result<Value
     let extras = a["extraIds"].as_array_mut().context("Missing topics")?;
     extras.retain(|v| *v != primary);
     ensure!(extras.iter().all(|v| has("topics", v)), "Unknown topic");
-    let mut plain = vec![];
     for k in ["body", "translation"] {
         if old[k] != a[k] {
             a[k] = json!(clean(text(&a[k])))
         }
-        plain.push(
-            scraper::Html::parse_fragment(text(&a[k]))
-                .root_element()
-                .text()
-                .collect::<String>(),
-        );
     }
-    let untitled =
-        cfg["categoryIds"]["types"]["SNS"] == a["typeId"] && text(&a["title"]).trim().is_empty();
     if a["status"] == "archive" {
         ensure!(
             primary != ""
-                && (untitled || !text(&a["title"]).trim().is_empty())
-                && (!plain[0].trim().is_empty()
+                && (untitled_sns(cfg, &a) || !text(&a["title"]).trim().is_empty())
+                && (!plain_text(&a["body"]).trim().is_empty()
                     || text(&a["body"]).contains("<img src=")
                     || text(&a["body"]).contains(" src=\"/media/")),
             "Add a primary topic, original content and a title (optional for SNS)."
@@ -177,41 +178,27 @@ fn save(db: &Connection, cfg: &Value, mut a: Value, old: &Value) -> Result<Value
         a["updated"] = old["updated"].clone();
         a["comments"] = old["comments"].clone();
     }
-    let editable = "body translation title translated primaryId extraIds author url date source lang typeId cover handle progress toc";
-    if old.is_null() || editable.split_whitespace().any(|k| a[k] != old[k]) {
+    if old.is_null() || EDITABLE.split_whitespace().any(|k| a[k] != old[k]) {
         a["updated"] = json!(now());
     }
     if a["status"] == "trash" && old["status"] != "trash" {
         a["before"] = old["status"].clone();
         a["deleted"] = json!(now());
     }
-    write_doc(
-        db,
-        &mut a,
-        Some(if untitled {
-            fold(&plain.join(" "))
-        } else {
-            String::new()
-        }),
-    )?;
+    let search = search::body_text(cfg, &a);
+    write_doc(db, &mut a, Some(search))?;
     Ok(a)
 }
 fn list(db: &Connection, cfg: &Value, p: &Value) -> Result<Value> {
-    let q = fold(text(&p["q"]).trim());
-    let topics = cfg["categoryIds"]["topics"]
-        .as_object()
-        .context("Invalid topics")?
-        .iter()
-        .filter(|(n, _)| fold(n).contains(&q))
-        .map(|(_, v)| v)
-        .collect::<Vec<_>>();
+    let query = search::Query::new(cfg, text(&p["q"]))?;
     let mut counts = json!({"archive":0,"draft":0,"trash":0});
     let mut rows = vec![];
     let mut stmt = db.prepare(
         "SELECT summary,CASE WHEN ?='' THEN 0 ELSE instr(coalesce(body,''),?) END
        FROM articles ORDER BY id DESC",
     )?;
-    for row in stmt.query_map([&q, &q], |r| {
+    let term = query.term();
+    for row in stmt.query_map([term, term], |r| {
         Ok((r.get::<_, Value>(0)?, r.get::<_, i64>(1)?))
     })? {
         let (a, hit) = row?;
@@ -224,19 +211,10 @@ fn list(db: &Connection, cfg: &Value, p: &Value) -> Result<Value> {
         {
             continue;
         }
-        let has = |id: &Value| {
-            a["primaryId"] == *id || a["extraIds"].as_array().is_some_and(|e| e.contains(id))
-        };
-        if !text(&p["topicId"]).is_empty() && !has(&p["topicId"]) {
+        if !text(&p["topicId"]).is_empty() && !search::has_topic(&a, &p["topicId"]) {
             continue;
         }
-        if !q.is_empty()
-            && hit == 0
-            && !["title", "translated"]
-                .iter()
-                .any(|k| fold(text(&a[k])).contains(&q))
-            && !topics.iter().any(|id| has(id))
-        {
+        if !query.matches(&a, hit != 0) {
             continue;
         }
         rows.push(a)
@@ -256,8 +234,60 @@ fn list(db: &Connection, cfg: &Value, p: &Value) -> Result<Value> {
     )
 }
 pub fn run(root: &Path, op: &str, p: Value) -> Result<Value> {
+    run_operation(root, op, p, None)
+}
+
+pub struct EditSession {
+    key: String,
+    initial: Value,
+    id: Value,
+    revision: Value,
+}
+
+pub fn run_with_editor(
+    root: &Path,
+    op: &str,
+    p: Value,
+    editor: &mut Option<EditSession>,
+) -> Result<Value> {
+    run_operation(root, op, p, Some(editor))
+}
+
+fn run_operation(
+    root: &Path,
+    op: &str,
+    mut p: Value,
+    editor: Option<&mut Option<EditSession>>,
+) -> Result<Value> {
+    let session_key = if matches!(op, "editSave" | "cancelEdit") {
+        ensure!(editor.is_some(), "No active editor");
+        Some(string(&p["session"])?.to_owned())
+    } else {
+        None
+    };
+    let current_session = editor
+        .as_deref()
+        .and_then(Option::as_ref)
+        .filter(|session| Some(&session.key) == session_key.as_ref());
+    let mut original = Value::Null;
+    let finish = op == "editSave" && p["finish"] == true;
+    let op = if op == "editSave" {
+        p = p["article"].take();
+        if let Some(session) = current_session {
+            ensure!(
+                session.id == p["id"] && session.revision == p["revision"],
+                "This article changed. Reopen before editing."
+            );
+        }
+        "save"
+    } else {
+        op
+    };
     if op == "upload" {
         return files::upload(root, string(&p["data"])?);
+    }
+    if op == "importImage" {
+        return files::import_image(root, string(&p["url"])?);
     }
     let mut c = connect(root)?;
     let read = matches!(op, "get" | "list" | "duplicate" | "configRead");
@@ -288,7 +318,29 @@ pub fn run(root: &Path, op: &str, p: Value) -> Result<Value> {
                 "This article changed. Reopen before editing."
             );
             match op {
-                "save" => save(&db, &cfg, p, &a)?,
+                "save" => {
+                    if session_key.is_some() && current_session.is_none() {
+                        original = a.clone();
+                    }
+                    save(&db, &cfg, p, &a)?
+                }
+                "cancelEdit" => {
+                    let session = current_session.context("Edit session unavailable")?;
+                    ensure!(
+                        session.id == id && session.revision == a["revision"],
+                        "This article changed. Reopen before editing."
+                    );
+                    if session.initial.is_null() {
+                        ensure!(a["status"] == "draft", "Only a new draft can be discarded.");
+                        db.execute("DELETE FROM articles WHERE id=?", [id])?;
+                        Value::Null
+                    } else {
+                        let mut restored = session.initial.clone();
+                        let search = search::body_text(&cfg, &restored);
+                        write_doc(&db, &mut restored, Some(search))?;
+                        restored
+                    }
+                }
                 "delete" if a["status"] == "trash" => {
                     db.execute("DELETE FROM articles WHERE id=?", [id])?;
                     Value::Null
@@ -318,5 +370,20 @@ pub fn run(root: &Path, op: &str, p: Value) -> Result<Value> {
         }
     };
     db.commit()?;
+    if let (Some(editor), Some(key)) = (editor, session_key) {
+        if op == "cancelEdit" || finish {
+            *editor = None;
+        } else if let Some(session) = editor.as_mut().filter(|session| session.key == key) {
+            session.id = result["id"].clone();
+            session.revision = result["revision"].clone();
+        } else {
+            *editor = Some(EditSession {
+                key,
+                initial: original,
+                id: result["id"].clone(),
+                revision: result["revision"].clone(),
+            });
+        }
+    }
     Ok(result)
 }

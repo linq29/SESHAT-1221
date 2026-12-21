@@ -81,6 +81,11 @@
   --sans: "Noto Sans", var(--sc), var(--ui);
   --serif: "Noto Serif", "Noto Serif TC", "Songti TC", PMingLiU, Georgia, serif;
 }
+:lang(zh-CN) {
+  --sc: "Noto Sans SC", "PingFang SC", "Microsoft YaHei";
+  --sans: "Noto Sans", var(--sc), var(--ui);
+  --serif: "Noto Serif", "Noto Serif SC", "Songti SC", SimSun, Georgia, serif;
+}
 @layer base {
   body {
     background: var(--background);
@@ -215,6 +220,15 @@ main {
 .archive :is(td, th):nth-child(4) {
   text-align: left;
   width: 13%;
+  min-width: 6.5em;
+}
+.archive-author {
+  display: block;
+  width: 0;
+  min-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .archive td:nth-child(2) {
   padding-inline: 1em;
@@ -260,6 +274,11 @@ main {
 .paper input {
   font: 700 24px var(--font-head);
 }
+.date-picker,
+.date-picker .date-control {
+  font-family: "IBM Plex Sans", var(--ui);
+  font-size: max(10pt, 0.875rem);
+}
 .toolbar {
   position: sticky;
   top: 0;
@@ -273,9 +292,9 @@ main {
   min-height: 420px;
   outline: none;
 }
-.tiptap:focus {
-  box-shadow: -4px 0 var(--primary);
-  padding-left: 10px;
+.tiptap:focus-visible {
+  outline: 2px solid var(--border);
+  outline-offset: 4px;
 }
 .reading {
   grid-template-columns: minmax(0, 830px) minmax(0, 1fr);
@@ -285,8 +304,33 @@ article.panel {
   font-family: var(--sans);
 }
 article h1 {
-  font: 800 clamp(28px, 3vw, 42px)/1.35 var(--font-head);
+  font: 700 clamp(28px, 3vw, 42px)/1.35 var(--font-head);
   margin: 24px 0 12px;
+}
+.subtitle {
+  font: 500 1.2rem/1.5 var(--font-head);
+  margin: -0.25em 0 0.75em;
+}
+.article-date,
+.comments small {
+  color: var(--muted-foreground);
+}
+.comments,
+.comments textarea {
+  font-family: var(--sc), var(--ui);
+}
+.comment-text {
+  padding-block: 1em;
+  white-space: pre-wrap;
+}
+.topic-chip {
+  border-radius: 999px;
+}
+.page-top {
+  position: fixed;
+  bottom: 16px;
+  right: max(16px, calc((100vw - 1190px) / 2));
+  z-index: 3;
 }
 .reading nav {
   position: sticky;
@@ -344,14 +388,25 @@ summary {
   margin: 30px 0;
   overflow-wrap: anywhere;
 }
+article .prose {
+  font-family: var(--serif);
+}
 .prose p {
   margin: 1em 0;
+}
+.sns-prose p {
+  min-height: 1.9em;
+  margin: 0;
+  white-space: pre-wrap;
 }
 .prose :is(h2, h3, h4, h5, h6) {
   font-family: var(--sans);
   line-height: 1.4;
   margin: 1.6em 0 0.6em;
   scroll-margin-top: 35px;
+}
+.prose :is(h2, h3, h4, h5, h6) :is(strong, b) {
+  font-weight: inherit;
 }
 .prose blockquote {
   margin: 1.4em 0;
@@ -379,6 +434,17 @@ summary {
 .prose figcaption {
   font: 14px var(--sans);
   text-align: center;
+}
+article .prose figcaption:empty {
+  display: none;
+}
+.tiptap figcaption {
+  min-height: 1.6em;
+}
+.tiptap figcaption:has(> br.ProseMirror-trailingBreak:only-child)::before {
+  content: "Add a caption";
+  color: var(--muted-foreground);
+  pointer-events: none;
 }
 .prose table {
   border-collapse: collapse;

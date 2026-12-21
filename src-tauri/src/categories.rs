@@ -1,9 +1,15 @@
 use super::*;
-const TYPES: [&str; 6] = ["SNS", "News", "Interview", "Journal", "Reference", "Other"];
+const TYPES: [&str; 7] = ["SNS", "NEWS", "INTV", "REVW", "JOUR", "REF", "Other"];
+const TYPE_RENAMES: [(&str, &str); 4] = [
+    ("News", "NEWS"),
+    ("Interview", "INTV"),
+    ("Journal", "JOUR"),
+    ("Reference", "REF"),
+];
 
 fn register(cfg: &mut Value, k: &str, name: &str) {
     let id = token();
-    if k == "types" && TYPES.contains(&name) {
+    if k == "types" && (TYPES.contains(&name) || TYPE_RENAMES.iter().any(|(old, _)| *old == name)) {
         cfg["typeIcons"][&id] = json!(name)
     }
     cfg["categoryIds"][k][name] = json!(id);
@@ -11,10 +17,10 @@ fn register(cfg: &mut Value, k: &str, name: &str) {
 
 pub fn migrate(db: &Connection, mut cfg: Value) -> Result<()> {
     if cfg.get("categoryIds").is_some() {
-        return Ok(());
+        return migrate_type_labels(db, cfg);
     }
     if cfg["types"].is_null() {
-        cfg["types"] = json!(TYPES)
+        cfg["types"] = json!(["SNS", "News", "Interview", "Journal", "Reference", "Other"])
     }
     let types = cfg["types"].as_array_mut().context("Invalid types")?;
     types.retain(|t| t != "SNS");
@@ -66,6 +72,48 @@ pub fn migrate(db: &Connection, mut cfg: Value) -> Result<()> {
             params![doc, brief, id],
         )?;
     }
+    migrate_type_labels(db, cfg)
+}
+
+fn migrate_type_labels(db: &Connection, mut cfg: Value) -> Result<()> {
+    if cfg["typeLabelsVersion"] == 1 {
+        return Ok(());
+    }
+    let mut types = array(&cfg["types"])?.clone();
+    for (old, new) in TYPE_RENAMES {
+        let id = cfg["categoryIds"]["types"][old].clone();
+        if !id.is_null()
+            && cfg["typeIcons"][string(&id)?] == old
+            && cfg["categoryIds"]["types"][new].is_null()
+        {
+            let names = cfg["categoryIds"]["types"]
+                .as_object_mut()
+                .context("Invalid types")?;
+            names.remove(old);
+            names.insert(new.into(), id);
+            if let Some(name) = types.iter_mut().find(|name| **name == old) {
+                *name = json!(new);
+            }
+        }
+    }
+    if !types.contains(&json!("REVW")) {
+        let index = types
+            .iter()
+            .position(|name| name == "JOUR" || name == "Journal")
+            .unwrap_or(types.len());
+        types.insert(index, json!("REVW"));
+        register(&mut cfg, "types", "REVW");
+    }
+    for name in TYPES {
+        if let Some(id) = cfg["categoryIds"]["types"][name]
+            .as_str()
+            .map(str::to_owned)
+        {
+            cfg["typeIcons"][&id] = json!(name);
+        }
+    }
+    cfg["types"] = json!(types);
+    cfg["typeLabelsVersion"] = json!(1);
     db.execute("UPDATE settings SET data=?", [cfg])?;
     Ok(())
 }

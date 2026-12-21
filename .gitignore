@@ -1,5 +1,6 @@
 # Local environments and caches
 .venv/
+venv/
 __pycache__/
 node_modules/
 .DS_Store
@@ -9,21 +10,21 @@ library.json
 library.tmp
 Benten Library/
 BENTEN-Library/
-*.sqlite3*
+Seshat Library/
+SESHAT-Library/
+/data/
+/backups/
+*.sqlite*
+*.db
+*.db-*
 media/
 *.zip
 
 # Native desktop builds
 /build/
 /dist/
-/BENTEN.spec
 /web-dist/
 /src-tauri/target/
 /src-tauri/gen/
 /test-results/
 /playwright-report/
-*.sqlite*
-*.db
-/legacy/dist/
-/legacy/build/
-/legacy/BENTEN.spec

@@ -8,8 +8,8 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import { api, report } from "./api";
 import {
-  api,
   type Config,
   type Results,
   type Status,
@@ -18,7 +18,6 @@ import {
   langs,
   label,
   path,
-  report,
 } from "./model";
 import { Table } from "@/components/retroui/Table";
 import { Badge, Button, Input, Pick, Switch, Tip } from "./ui";
@@ -139,15 +138,6 @@ export function Archive({
           />
         </label>
         <Pick
-          name="Topic"
-          value={f.topicId}
-          empty="All topics"
-          options={cfg.topics}
-          cfg={cfg}
-          kind="topics"
-          change={(topicId) => patch({ topicId })}
-        />
-        <Pick
           name="Type"
           value={f.typeId}
           empty="All types"
@@ -155,6 +145,15 @@ export function Archive({
           cfg={cfg}
           kind="types"
           change={(typeId) => patch({ typeId })}
+        />
+        <Pick
+          name="Topic"
+          value={f.topicId}
+          empty="All topics"
+          options={cfg.topics}
+          cfg={cfg}
+          kind="topics"
+          change={(topicId) => patch({ topicId })}
         />
         <Pick
           name="Language"
@@ -189,7 +188,7 @@ export function Archive({
                       "TYPE",
                       "TAG",
                       "TITLE",
-                      "SOURCE",
+                      "AUTHOR",
                       "PUBLISHED",
                       "ADDED",
                       "LANG",
@@ -201,6 +200,7 @@ export function Archive({
                 <Table.Body>
                   {data.rows.map((a) => {
                     const fullTitle = title(a, cfg);
+                    const author = a.author?.trim() || a.source || "—";
                     const topic = label(cfg, "topics", a.primaryId),
                       type = label(cfg, "types", a.typeId);
                     return (
@@ -218,7 +218,12 @@ export function Archive({
                         </Table.Cell>
                         <Table.Cell>
                           {topic && (
-                            <Badge size="sm" variant="outline" title={topic}>
+                            <Badge
+                              size="sm"
+                              variant="outline"
+                              className="topic-chip"
+                              title={topic}
+                            >
                               <span className="truncate max-w-[6em]">
                                 {topic}
                               </span>
@@ -250,7 +255,11 @@ export function Archive({
                             </a>
                           </div>
                         </Table.Cell>
-                        <Table.Cell>{a.source || "—"}</Table.Cell>
+                        <Table.Cell>
+                          <span className="archive-author" title={author}>
+                            {author}
+                          </span>
+                        </Table.Cell>
                         <Table.Cell>{a.date || "—"}</Table.Cell>
                         <Table.Cell>
                           {a.created ? added.format(new Date(a.created)) : "—"}

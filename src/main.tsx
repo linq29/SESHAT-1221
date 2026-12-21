@@ -1,24 +1,30 @@
 import { createRoot } from "react-dom/client";
-import { useEffect, useState, lazy, Suspense } from "react";
-import { FolderOpen, Settings2, Download, Plus, Layers } from "lucide-react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
+import {
+  FolderOpen,
+  Settings2,
+  Download,
+  Plus,
+  Layers,
+  ArrowUp,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Tooltip } from "@/components/retroui/Tooltip";
 import { Toaster } from "@/components/retroui/Sonner";
 import { Button } from "./ui";
 import { Archive, filters } from "./Archive";
 const Compose = lazy(() =>
-  import("./Compose").then((m) => ({ default: m.Compose })),
+  import("./editor/Compose").then((m) => ({ default: m.Compose })),
 );
 import { Reader } from "./Reader";
 import { Settings } from "./Settings";
+import { api, report } from "./api";
 import {
-  api,
   type Article,
   type Library,
   type Config,
   blank,
   path,
-  report,
 } from "./model";
 import "./style.css";
 
@@ -30,6 +36,8 @@ function App() {
   const [editing, edit] = useState(false);
   const [tr, toggle] = useState(false);
   const [loading, wait] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const editorHome = useRef<(() => void) | null>(null);
   function view(a?: Article, editor = false, translation = false) {
     show(a);
     edit(editor);
@@ -66,10 +74,16 @@ function App() {
   useEffect(() => {
     void choose(true);
   }, []);
+  useEffect(() => {
+    const track = () => setScrolled(window.scrollY > 100);
+    window.addEventListener("scroll", track, { passive: true });
+    track();
+    return () => window.removeEventListener("scroll", track);
+  }, []);
   if (!library)
     return (
       <main className="panel my-24! max-w-lg grid gap-6">
-        <h1>BENTEN-1221</h1>Open your library or select an empty folder to start
+        <h1>SESHAT-1221</h1>Open your library or select an empty folder to start
         collecting.
         <Button disabled={loading} onClick={() => choose()}>
           <FolderOpen />
@@ -78,6 +92,10 @@ function App() {
       </main>
     );
   const cfg = library.config;
+  function archiveHome() {
+    set(filters);
+    view();
+  }
   function configure(config: Config) {
     setLibrary({ ...library!, config });
   }
@@ -95,10 +113,25 @@ function App() {
     <>
       <header>
         <div className="row">
-          <div className="brand">
+          <a
+            className="brand"
+            href="/"
+            onClick={(event) => {
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              if (editing && editorHome.current) editorHome.current();
+              else archiveHome();
+            }}
+          >
             <Layers />
-            BENTEN-1221
-          </div>
+            SESHAT-1221
+          </a>
           <Button
             variant="ghost"
             className="max-w-52"
@@ -138,8 +171,10 @@ function App() {
               translation={tr}
               cfg={cfg}
               configure={configure}
-              leave={(a, t) => {
-                if (a.status === "draft") {
+              goHome={editorHome}
+              leave={(a, t, home) => {
+                if (home) archiveHome();
+                else if (a.status === "draft") {
                   if (a.id) set({ ...filters, status: "draft" });
                   view();
                 } else view(a, false, t);
@@ -158,6 +193,24 @@ function App() {
           />
         )}
       </main>
+      {scrolled && (
+        <Button
+          className="page-top"
+          size="sm"
+          onClick={() =>
+            window.scrollTo({
+              top: 0,
+              behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
+                .matches
+                ? "instant"
+                : "smooth",
+            })
+          }
+        >
+          <ArrowUp />
+          Page Top
+        </Button>
+      )}
       {settings && (
         <Settings
           cfg={cfg}

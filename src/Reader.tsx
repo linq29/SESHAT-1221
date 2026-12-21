@@ -8,16 +8,15 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { api, media, report } from "./api";
 import {
-  api,
-  report,
   type Article,
   type Config,
   langs,
   glyph,
   label,
   title,
-  media,
+  handleName,
 } from "./model";
 import { content } from "./content";
 import { Badge, Button, Switch, useDialog } from "./ui";
@@ -53,6 +52,11 @@ export function Reader({
   const prose = useRef<HTMLDivElement>(null),
     box = useRef<HTMLTextAreaElement>(null);
   const raw = tr ? a.translation : a.body;
+  const sns = a.typeId === cfg.categoryIds.types.SNS;
+  const credit = [a.author, sns && handleName(a.handle ?? "")]
+    .filter(Boolean)
+    .join(" · ");
+  const creditInTitle = sns && !a.title.trim() && !(tr && a.translated);
   const { html, heads } = useMemo(() => {
     const wrap = content(raw, true);
     const heads = Array.from(
@@ -204,15 +208,20 @@ export function Reader({
             )}
           </div>
           <h1>{(tr && a.translated) || title(a, cfg)}</h1>
+          {a.subtitle && <p className="subtitle">{a.subtitle}</p>}
           <div className="row mb-4">
-            {[
-              a.title && a.author,
-              a.title && a.typeId === cfg.categoryIds.types.SNS && a.handle,
-              a.source,
-              a.date,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            {((credit && !creditInTitle) || a.source) && (
+              <span>
+                {!creditInTitle && credit}
+                {!creditInTitle && credit && a.source && " via "}
+                {a.source && <strong>{a.source}</strong>}
+              </span>
+            )}
+            {a.date && (
+              <time className="article-date" dateTime={a.date}>
+                {a.date}
+              </time>
+            )}
             {a.url && (
               <Button
                 variant="link"
@@ -228,6 +237,7 @@ export function Reader({
             {[a.primaryId, ...a.extraIds].filter(Boolean).map((id) => (
               <Badge
                 key={id}
+                className="topic-chip"
                 variant={id === a.primaryId ? "surface" : "outline"}
               >
                 {label(cfg, "topics", id)}
@@ -239,7 +249,7 @@ export function Reader({
           )}
           <div
             ref={prose}
-            className="prose"
+            className={sns ? "prose sns-prose" : "prose"}
             onClick={(e) => {
               const link = (e.target as Element).closest("a");
               if (link) {
@@ -250,7 +260,7 @@ export function Reader({
             }}
             dangerouslySetInnerHTML={html}
           />
-          <section className="border-t-2 pt-6 grid gap-4">
+          <section className="comments border-t-2 pt-6 grid gap-4" lang="zh-CN">
             <h2>Comments ({a.comments.length})</h2>
             {a.comments.map((c, i) => (
               <div key={c.created}>
@@ -258,7 +268,7 @@ export function Reader({
                   {stamp(c.created)}
                   {c.edited && " · Edited " + stamp(c.edited)}
                 </small>
-                <p className="whitespace-pre-wrap my-2">{c.text}</p>
+                <p className="comment-text">{c.text}</p>
                 {!trash && (
                   <div className="row">
                     <Button

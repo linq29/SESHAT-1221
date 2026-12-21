@@ -5,7 +5,9 @@ import {
   useEditorState,
   Node,
   type Editor,
+  type JSONContent,
 } from "@tiptap/react";
+import { type EditorEvents } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
@@ -26,9 +28,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Menu } from "@/components/retroui/Menu";
-import { Button, Pick, Tip, useDialog } from "./ui";
-import { content, pasted } from "./content";
-import { media } from "./model";
+import { Button, Pick, Tip, useDialog } from "../ui";
+import { content, pasted } from "../content";
+import { media, report } from "../api";
 function extra(name: string, content: string, inline = true) {
   return Node.create({
     name,
@@ -173,35 +175,112 @@ function Toolbar({ ed, insert }: { ed: Editor; insert: (f: File) => void }) {
     </div>
   );
 }
-export type ImportImage = (file: File, done: (src: string) => void) => void;
+export type ImportImage = (
+  source: File | string,
+) => Promise<string | undefined>;
+
+function clipboardImage(source: string): File | string {
+  const embedded = /^data:(image\/[\w.+-]+);base64,([\s\S]+)$/i.exec(source);
+  if (!embedded) return source;
+  if (embedded[2].length > 26_666_668) throw Error("Image exceeds 20 MB.");
+  return new File(
+    [Uint8Array.from(atob(embedded[2]), (c) => c.charCodeAt(0))],
+    "clipboard-image",
+    {
+      type: embedded[1],
+    },
+  );
+}
+
+function figure(img: HTMLImageElement) {
+  const existing = img.closest("figure");
+  if (existing) {
+    if (!existing.querySelector(":scope > figcaption"))
+      existing.append(document.createElement("figcaption"));
+    return;
+  }
+  const node = document.createElement("figure");
+  const paragraph = img.parentElement;
+  if (
+    paragraph?.tagName === "P" &&
+    paragraph.children.length === 1 &&
+    !paragraph.textContent?.trim()
+  )
+    paragraph.replaceWith(node);
+  else img.replaceWith(node);
+  node.append(img, document.createElement("figcaption"));
+}
+
 export function RichText({
   initial,
   lang,
   hidden,
+  sns,
   change,
   add,
 }: {
   initial: string;
   lang: string;
   hidden: boolean;
+  sns: boolean;
   change: (html: string) => void;
   add: ImportImage;
 }) {
   const { ask, dialog } = useDialog();
-  const current = useRef({ ask, add, change });
-  current.current = { ask, add, change };
-  const insert = (file: File) =>
-    current.current.add(file, (src) => {
+  const current = useRef({ ask, add, change, sns });
+  current.current = { ask, add, change, sns };
+  async function place(
+    build: () => Promise<string | JSONContent[]>,
+    replace = false,
+  ) {
+    if (!editor) return;
+    const selection = editor.state.selection;
+    let from = replace ? selection.from : selection.to;
+    let to = selection.to;
+    const track = ({ transaction }: EditorEvents["transaction"]) => {
+      from = transaction.mapping.map(from);
+      to = transaction.mapping.map(to);
+    };
+    editor.on("transaction", track);
+    try {
+      const value = await build();
       if (
-        !editor?.commands.insertContentAt(editor.state.selection.to, {
-          type: "image",
-          attrs: { src },
-        })
+        value.length &&
+        !editor.isDestroyed &&
+        !editor.commands.insertContentAt({ from, to }, value)
       )
-        throw Error("Could not insert image.");
+        throw Error("Could not insert clipboard content.");
+    } catch (err) {
+      report(err);
+    } finally {
+      editor.off("transaction", track);
+    }
+  }
+  const insert = (files: File[]) =>
+    void place(async () => {
+      const paths = await Promise.all(
+        files.map((file) => current.current.add(file)),
+      );
+      return paths.flatMap((src) =>
+        src
+          ? [
+              {
+                type: "figure",
+                content: [
+                  { type: "image", attrs: { src } },
+                  { type: "figcaption" },
+                ],
+              },
+            ]
+          : [],
+      );
     });
-  const initialHTML = useMemo(() => content(initial).innerHTML, [initial]);
-  const editor = useEditor({
+  const initialHTML = useMemo(() => {
+    const wrap = content(initial);
+    wrap.querySelectorAll("img").forEach(figure);
+    return wrap.innerHTML;
+  }, [initial]);
+  const editor: Editor | null = useEditor({
     extensions,
     content: initialHTML,
     onUpdate: ({ editor }) => current.current.change(editor.getHTML()),
@@ -213,11 +292,50 @@ export function RichText({
           const html = d.getData("text/html");
           if (html) {
             event.preventDefault();
-            const wrap = pasted(html);
-            if (!wrap.textContent?.trim() && !wrap.querySelector("hr,table"))
-              return true;
+            const { wrap, sources } = pasted(html);
+            const files = Array.from(d.files).filter((file) =>
+              file.type.startsWith("image/"),
+            );
             const put = () =>
-              editor?.chain().focus().insertContent(wrap.innerHTML).run();
+              void place(async () => {
+                const images = Array.from(wrap.querySelectorAll("img"));
+                await Promise.all(
+                  images.map(async (img, index) => {
+                    const source =
+                      sources[Number(img.dataset.clipboardImage)] ?? "";
+                    img.removeAttribute("data-clipboard-image");
+                    let src: string | undefined;
+                    try {
+                      const local = source.replace(
+                        /^(?:clipping:\/\/localhost|https?:\/\/clipping\.localhost)(?=\/media\/)/,
+                        "",
+                      );
+                      if (media(local)) src = local;
+                      else {
+                        const file =
+                          files.length === images.length
+                            ? files[index]
+                            : undefined;
+                        src = await current.current.add(
+                          file ?? clipboardImage(source),
+                        );
+                      }
+                    } catch (err) {
+                      report("Image not saved. " + String(err));
+                    }
+                    if (src) {
+                      img.setAttribute("src", src);
+                      figure(img);
+                    } else img.remove();
+                  }),
+                );
+                if (
+                  !wrap.textContent?.trim() &&
+                  !wrap.querySelector("hr,table,img,br")
+                )
+                  return "";
+                return wrap.innerHTML;
+              }, true);
             const nav = Array.from(
               wrap.querySelectorAll("nav,[role=doc-toc]"),
             ).filter((n) => n.querySelector('a[href*="#"]'));
@@ -237,7 +355,18 @@ export function RichText({
           }
           if (d.files.length && !d.getData("text/plain")) {
             event.preventDefault();
-            Array.from(d.files).forEach(insert);
+            insert(Array.from(d.files));
+            return true;
+          }
+          const plain = d.getData("text/plain");
+          if (current.current.sns && /[\r\n]/.test(plain) && editor) {
+            event.preventDefault();
+            editor.commands.insertContent(
+              plain.split(/\r\n?|\n/).map((line) => ({
+                type: "paragraph",
+                content: line ? [{ type: "text", text: line }] : [],
+              })),
+            );
             return true;
           }
           return false;
@@ -247,7 +376,7 @@ export function RichText({
           e.preventDefault();
           const pos = view.posAtCoords({ left: e.clientX, top: e.clientY });
           if (pos) editor?.commands.setTextSelection(pos.pos);
-          Array.from(e.dataTransfer.files).forEach(insert);
+          insert(Array.from(e.dataTransfer.files));
           return true;
         },
       },
@@ -255,8 +384,12 @@ export function RichText({
   });
   return (
     <div hidden={hidden}>
-      {editor && <Toolbar ed={editor} insert={insert} />}
-      <EditorContent className="prose" lang={lang} editor={editor} />
+      {editor && <Toolbar ed={editor} insert={(file) => insert([file])} />}
+      <EditorContent
+        className={sns ? "prose sns-prose" : "prose"}
+        lang={lang}
+        editor={editor}
+      />
       {dialog}
     </div>
   );

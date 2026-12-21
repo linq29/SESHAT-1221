@@ -7,17 +7,23 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tauri::Manager;
-type Library = Arc<Mutex<Option<PathBuf>>>;
+#[derive(Default)]
+struct LibraryState {
+    root: Option<PathBuf>,
+    editor: Option<seshat_1221::EditSession>,
+}
+type Library = Arc<Mutex<LibraryState>>;
 
 fn select(choose: bool) -> Result<Option<PathBuf>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if !choose {
         if let Some(index) = args.iter().position(|s| s == "--library") {
             let root = PathBuf::from(args.get(index + 1).context("Missing library path")?);
-            benten::init(&root, true)?;
+            seshat_1221::init(&root, true)?;
             return Ok(Some(root.canonicalize()?));
         }
     }
+    // Keep the saved library selection across the project rename.
     let pref = dirs::data_local_dir()
         .context("Missing user directory")?
         .join("BENTEN-1221/library.json");
@@ -26,7 +32,7 @@ fn select(choose: bool) -> Result<Option<PathBuf>> {
         choose || args.iter().any(|s| s == "--choose-library"),
         || {
             rfd::FileDialog::new()
-                .set_title("Select a BENTEN library or an empty folder")
+                .set_title("Select a SESHAT-1221 library or an empty folder")
                 .pick_folder()
         },
     )
@@ -42,7 +48,7 @@ fn open_library(
             .ok()
             .and_then(|s| serde_json::from_slice::<PathBuf>(&s).ok())
         {
-            if root.is_absolute() && benten::init(&root, false).is_ok() {
+            if root.is_absolute() && seshat_1221::init(&root, false).is_ok() {
                 return Ok(Some(root));
             }
         }
@@ -50,7 +56,7 @@ fn open_library(
     let Some(root) = pick() else {
         return Ok(None);
     };
-    benten::init(&root, true)?;
+    seshat_1221::init(&root, true)?;
     let parent = pref.parent().unwrap();
     fs::create_dir_all(parent)?;
     let temp = tempfile::NamedTempFile::new_in(parent)?;
@@ -65,26 +71,35 @@ fn execute(state: Library, op: String, p: Value) -> Result<Value> {
         let Some(path) = select(op == "choose")? else {
             return Ok(Value::Null);
         };
-        let cfg = benten::run(&path, "configRead", Value::Null)?;
+        let cfg = seshat_1221::run(&path, "configRead", Value::Null)?;
         let info =
             json!({"library":path.file_name().unwrap_or_default().to_string_lossy(),"config":cfg});
-        *current = Some(path);
+        *current = LibraryState {
+            root: Some(path),
+            editor: None,
+        };
         return Ok(info);
     }
-    let root = current.as_ref().context("Choose a library")?;
+    if op == "importImage" {
+        let root = current.root.clone().context("Choose a library")?;
+        drop(current);
+        return seshat_1221::run(&root, &op, p);
+    }
+    let LibraryState { root, editor } = &mut *current;
+    let root = root.as_ref().context("Choose a library")?;
     if op == "backup" {
-        let name = format!("BENTEN-{}.zip", chrono::Local::now().date_naive());
+        let name = format!("SESHAT-1221-{}.zip", chrono::Local::now().date_naive());
         if let Some(target) = rfd::FileDialog::new()
             .set_file_name(name)
             .add_filter("ZIP", &["zip"])
             .save_file()
         {
-            benten::files::backup(root, &target)?;
+            seshat_1221::files::backup(root, &target)?;
             return Ok(json!(true));
         }
         return Ok(json!(false));
     }
-    benten::run(root, &op, p)
+    seshat_1221::run_with_editor(root, &op, p, editor)
 }
 #[tauri::command]
 async fn archive(state: tauri::State<'_, Library>, op: String, p: Value) -> Result<Value, String> {
@@ -105,8 +120,9 @@ fn main() {
                 let file = state
                     .lock()
                     .unwrap()
+                    .root
                     .clone()
-                    .and_then(|r| benten::files::read(&r, request.uri().path()).ok());
+                    .and_then(|r| seshat_1221::files::read(&r, request.uri().path()).ok());
                 responder.respond(match file {
                     Some((mime, bytes)) => response
                         .header("Content-Type", mime)
@@ -119,7 +135,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![archive])
         .run(tauri::generate_context!())
-        .expect("Cannot launch BENTEN");
+        .expect("Cannot launch SESHAT-1221");
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { GripVertical, Pencil, Trash2, Plus, Lock } from "lucide-react";
-import { api, glyph, report, type Kind, type Config } from "./model";
+import { api, report } from "./api";
+import { glyph, type Kind, type Config } from "./model";
 import { Modal, Switch, Button, Input, Tip, useDialog } from "./ui";
 export function Settings({
   cfg,
@@ -65,7 +66,7 @@ export function Settings({
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
-                const j = e.dataTransfer.getData("application/x-benten");
+                const j = e.dataTransfer.getData("application/x-seshat-1221");
                 if (j) move(+j, i).catch(report);
               }}
             >
@@ -77,7 +78,7 @@ export function Settings({
                   draggable
                   className="cursor-grab"
                   onDragStart={(e) =>
-                    e.dataTransfer.setData("application/x-benten", String(i))
+                    e.dataTransfer.setData("application/x-seshat-1221", String(i))
                   }
                   onKeyDown={(e) => {
                     if (["ArrowUp", "ArrowDown"].includes(e.key)) {
