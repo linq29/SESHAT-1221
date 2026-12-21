@@ -34,7 +34,11 @@ Design for three recurring tasks. Make capture quick, make an old clipping easy 
 | `src-tauri/icon.png`, `src-tauri/icons/` | Source artwork and generated desktop icons |
 | `src-tauri/tauri.conf.json`, `src-tauri/capabilities/` | Window, packaging and permissions |
 
-Work from the project root. Use `npm ci`, `npm run build`, `npm test` and `npm run test:ui`. The UI test uses Chrome with intercepted requests and a Rust example restricted to a temporary library. Use `npm run dev -- --library PATH` for a native disposable session. Keep assets in the Vite build and use the native WebView. After each feature update, build the macOS app with `npm run desktop -- --bundles app`, verify it with a disposable library, and replace `dist/SESHAT-1221.app`. Build a Windows installer after an update only when the owner explicitly requests one. Test releases on both target systems where available. See README for packaging commands.
+Work from the project root. Use `npm ci`, `npm run build`, `npm test` and `npm run test:ui`. The UI test uses Chrome with intercepted requests and a Rust example restricted to a temporary library. Use `npm run dev -- --library PATH` for a native disposable session. Keep assets in the Vite build and use the native WebView. After each feature update, run `npm run pack` to build, verify and replace the macOS app. Build a Windows installer after an update only when the owner explicitly requests one. Test releases on both target systems where available. See README for packaging commands.
+
+### `pack` trigger
+
+When the owner sends `pack` as a standalone request, run `npm run pack` from the project root. The command verifies that the macOS app bundle starts with a disposable library before replacing `dist/SESHAT-1221.app`. The requested output is the runnable `.app` bundle only. Keep existing installers and compressed archives intact.
 
 ## Visual direction
 

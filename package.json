@@ -39,6 +39,7 @@
     "build": "tsc && vite build",
     "tauri": "tauri",
     "desktop": "tauri build",
+    "pack": "node scripts/pack-macos.mjs",
     "dev": "npm run build && cargo run --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol --",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:ui": "npm run build && cargo build --manifest-path src-tauri/Cargo.toml --example ui_test && playwright test"

@@ -54,7 +54,7 @@ Development builds load the compiled Vite output locally. Restart after frontend
 
 | Command | Output |
 | --- | --- |
-| `npm run desktop -- --bundles app` on macOS | `src-tauri/target/release/bundle/macos/SESHAT-1221.app` |
+| `npm run pack` on macOS | Builds the app, verifies startup with a disposable library, and replaces `dist/SESHAT-1221.app` |
 | `npm run desktop -- --bundles nsis` on Windows | Windows installer under `src-tauri/target/release/bundle/nsis/` |
 | `npm run test:ui` with Chrome installed | Playwright checks against Rust using a disposable database and an in-process test bridge |
 

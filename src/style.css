@@ -374,6 +374,9 @@ summary {
 .prose ol {
   list-style: decimal;
 }
+.prose li {
+  margin: 0;
+}
 .prose :is(h2, h3, h4, h5, h6) {
   font-weight: 700;
 }
