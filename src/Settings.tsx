@@ -1,0 +1,145 @@
+import { useState } from "react";
+import { GripVertical, Pencil, Trash2, Plus, Lock } from "lucide-react";
+import { api, glyph, report, type Kind, type Config } from "./model";
+import { Modal, Switch, Button, Input, Tip, useDialog } from "./ui";
+export function Settings({
+  cfg,
+  update,
+  close,
+}: {
+  cfg: Config;
+  update: (c: Config) => void;
+  close: () => void;
+}) {
+  const [kind, select] = useState<Kind>("types"),
+    [name, setName] = useState("");
+  const { ask, dialog } = useDialog();
+  const items = cfg[kind],
+    first = kind === "types" ? 1 : 0;
+  async function configure(data: object) {
+    update(await api<Config>("config", { kind, ...data }));
+  }
+  async function move(i: number, j: number) {
+    if (i === j || Math.min(i, j) < first || Math.max(i, j) >= items.length)
+      return;
+    const order = [...items];
+    order.splice(j, 0, ...order.splice(i, 1));
+    await configure({ order });
+  }
+  return (
+    <Modal title="Settings" close={close}>
+      <div className="grid gap-4 p-5 min-w-0">
+        <Switch
+          value={kind}
+          items={{ types: "TYPE", topics: "TOPIC", sources: "SOURCE" }}
+          change={(k) => {
+            select(k as Kind);
+            setName("");
+          }}
+        />
+        <form
+          className="flex gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            configure({ old: "", new: name })
+              .then(() => setName(""))
+              .catch(report);
+          }}
+        >
+          <Input
+            value={name}
+            aria-label="Name"
+            placeholder={"New " + kind.slice(0, -1)}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <Button type="submit" disabled={!name.trim()}>
+            <Plus />
+            Add
+          </Button>
+        </form>
+        <div className="max-h-[48vh] overflow-y-auto">
+          {items.map((n, i) => (
+            <div
+              key={n}
+              className="flex items-center min-h-14 border-b gap-3"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const j = e.dataTransfer.getData("application/x-benten");
+                if (j) move(+j, i).catch(report);
+              }}
+            >
+              {i < first ? (
+                <Lock size={20} />
+              ) : (
+                <button
+                  aria-label={"Move " + n}
+                  draggable
+                  className="cursor-grab"
+                  onDragStart={(e) =>
+                    e.dataTransfer.setData("application/x-benten", String(i))
+                  }
+                  onKeyDown={(e) => {
+                    if (["ArrowUp", "ArrowDown"].includes(e.key)) {
+                      e.preventDefault();
+                      move(i, i + (e.key === "ArrowUp" ? -1 : 1)).catch(report);
+                    }
+                  }}
+                >
+                  <GripVertical />
+                </button>
+              )}
+              {kind === "types" && (
+                <span className="symbol">
+                  {glyph(cfg, cfg.categoryIds.types[n])}
+                </span>
+              )}
+              <span className="flex-1 wrap-anywhere">{n}</span>
+              {i >= first && (
+                <>
+                  <Tip text="Rename">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={"Rename " + n}
+                      onClick={() =>
+                        ask({
+                          title: "Rename " + n,
+                          initial: n,
+                          action: "Rename",
+                          submit: (s) => {
+                            if (!s) throw Error("Enter a name.");
+                            return configure({ old: n, new: s });
+                          },
+                        })
+                      }
+                    >
+                      <Pencil />
+                    </Button>
+                  </Tip>
+                  <Tip text="Remove">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={"Remove " + n}
+                      onClick={() =>
+                        ask({
+                          title: "Remove " + n + "?",
+                          action: "Remove",
+                          submit: () => configure({ old: n, new: "" }),
+                        })
+                      }
+                    >
+                      <Trash2 />
+                    </Button>
+                  </Tip>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      {dialog}
+    </Modal>
+  );
+}

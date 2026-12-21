@@ -1,0 +1,192 @@
+import { createRoot } from "react-dom/client";
+import { useEffect, useState, lazy, Suspense } from "react";
+import { FolderOpen, Settings2, Download, Plus, Layers } from "lucide-react";
+import { toast } from "sonner";
+import { Tooltip } from "@/components/retroui/Tooltip";
+import { Toaster } from "@/components/retroui/Sonner";
+import { Button } from "./ui";
+import { Archive, filters } from "./Archive";
+const Compose = lazy(() =>
+  import("./Compose").then((m) => ({ default: m.Compose })),
+);
+import { Reader } from "./Reader";
+import { Settings } from "./Settings";
+import {
+  api,
+  type Article,
+  type Library,
+  type Config,
+  blank,
+  path,
+  report,
+} from "./model";
+import "./style.css";
+
+function App() {
+  const [library, setLibrary] = useState<Library>();
+  const [settings, manage] = useState(false);
+  const [f, set] = useState(filters);
+  const [article, show] = useState<Article>();
+  const [editing, edit] = useState(false);
+  const [tr, toggle] = useState(false);
+  const [loading, wait] = useState(false);
+  function view(a?: Article, editor = false, translation = false) {
+    show(a);
+    edit(editor);
+    toggle(translation);
+    history.replaceState(null, "", a?.id ? path(a.id) : "/");
+    scrollTo(0, 0);
+  }
+  async function open(id: number, draft = false) {
+    try {
+      const a = await api<Article>("get", { id });
+      view(a, draft && a.status === "draft");
+    } catch (err) {
+      report(err);
+    }
+  }
+  async function choose(start = false) {
+    wait(true);
+    try {
+      const info = await api<Library | null>(start ? "start" : "choose");
+      if (info) {
+        setLibrary(info);
+        set(filters);
+        const match =
+          start && location.pathname.match(/^\/articles\/(\d+)\/?$/);
+        if (match) await open(Number(match[1]));
+        else view();
+      }
+    } catch (err) {
+      report(err);
+    } finally {
+      wait(false);
+    }
+  }
+  useEffect(() => {
+    void choose(true);
+  }, []);
+  if (!library)
+    return (
+      <main className="panel my-24! max-w-lg grid gap-6">
+        <h1>BENTEN-1221</h1>Open your library or select an empty folder to start
+        collecting.
+        <Button disabled={loading} onClick={() => choose()}>
+          <FolderOpen />
+          Choose library
+        </Button>
+      </main>
+    );
+  const cfg = library.config;
+  function configure(config: Config) {
+    setLibrary({ ...library!, config });
+  }
+  async function backup() {
+    const id = toast.loading("Preparing backup…");
+    try {
+      if (await api<boolean>("backup")) toast.success("Backup saved");
+    } catch (err) {
+      report(err);
+    } finally {
+      toast.dismiss(id);
+    }
+  }
+  return (
+    <>
+      <header>
+        <div className="row">
+          <div className="brand">
+            <Layers />
+            BENTEN-1221
+          </div>
+          <Button
+            variant="ghost"
+            className="max-w-52"
+            disabled={editing || loading}
+            title="Choose library"
+            onClick={() => choose()}
+          >
+            <FolderOpen />
+            <span className="truncate">{library.library}</span>
+          </Button>
+          <div className="grow" />
+          {!editing && (
+            <>
+              <Button variant="ghost" onClick={() => manage(true)}>
+                <Settings2 />
+                Settings
+              </Button>
+              <Button variant="ghost" onClick={backup}>
+                <Download />
+                Backup
+              </Button>
+              <Button onClick={() => view(blank(cfg), true)}>
+                <Plus />
+                New article
+              </Button>
+            </>
+          )}
+        </div>
+      </header>
+      <main>
+        {!article ? (
+          <Archive cfg={cfg} f={f} set={set} open={open} />
+        ) : editing ? (
+          <Suspense fallback={<p>Opening editor…</p>}>
+            <Compose
+              initial={article}
+              translation={tr}
+              cfg={cfg}
+              configure={configure}
+              leave={(a, t) => {
+                if (a.status === "draft") {
+                  if (a.id) set({ ...filters, status: "draft" });
+                  view();
+                } else view(a, false, t);
+              }}
+            />
+          </Suspense>
+        ) : (
+          <Reader
+            a={article}
+            cfg={cfg}
+            tr={tr}
+            switchTo={toggle}
+            home={() => view()}
+            edit={() => view(article, true, tr)}
+            update={show}
+          />
+        )}
+      </main>
+      {settings && (
+        <Settings
+          cfg={cfg}
+          update={(config) => {
+            configure(config);
+            if (article?.id)
+              api<Article>("get", { id: article.id }).then(show).catch(report);
+            set({
+              ...f,
+              page: 0,
+              typeId: Object.values(config.categoryIds.types).includes(f.typeId)
+                ? f.typeId
+                : "",
+              topicId: Object.values(config.categoryIds.topics).includes(
+                f.topicId,
+              )
+                ? f.topicId
+                : "",
+            });
+          }}
+          close={() => manage(false)}
+        />
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  <Tooltip.Provider>
+    <App />
+    <Toaster position="bottom-center" />
+  </Tooltip.Provider>,
+);

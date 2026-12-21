@@ -1,0 +1,30 @@
+{
+  "productName": "BENTEN",
+  "version": "2.0.0",
+  "identifier": "local.benten.archive",
+  "build": {
+    "frontendDist": "../web-dist",
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "BENTEN-1221",
+        "width": 1240,
+        "height": 820,
+        "minWidth": 640,
+        "minHeight": 480,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: clipping: http://clipping.localhost; connect-src 'self' ipc: http://ipc.localhost; base-uri 'none'; frame-src 'none'; object-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "nsis"],
+    "icon": ["icons/icon.icns", "icons/icon.ico", "icons/icon.png"]
+  }
+}
