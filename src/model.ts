@@ -19,6 +19,12 @@ export type Article = {
   title: string;
   subtitle?: string;
   translated: string;
+  translatedSubtitle?: string;
+  translatedUrl?: string;
+  translatedAuthor?: string;
+  translatedSource?: string;
+  translatedDate?: string;
+  translatedHandle?: string;
   lang: string;
   author: string;
   handle: string;
@@ -78,6 +84,7 @@ export const blank = (cfg: Config): Article => ({
   title: "",
   subtitle: "",
   translated: "",
+  translatedSubtitle: "",
   body: "",
   translation: "",
   author: "",

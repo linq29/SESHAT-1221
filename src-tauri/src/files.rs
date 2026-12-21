@@ -158,7 +158,7 @@ pub fn backup(root: &Path, target: &Path) -> Result<()> {
     );
     let tmp = tempfile::tempdir()?;
     let copy = tmp.path().join("archive.sqlite3");
-    connect(root)?.backup("main", &copy, None)?;
+    connect(root)?.backup("main", &copy, None::<fn(rusqlite::backup::Progress)>)?;
     let mut output = tempfile::NamedTempFile::new_in(parent)?;
     let mut zip = ZipWriter::new(output.as_file_mut());
     let options = SimpleFileOptions::default();

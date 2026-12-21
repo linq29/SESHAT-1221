@@ -34,8 +34,10 @@ Choose Backup and save the ZIP to a separate location. It contains a SQLite snap
 - Use the image button or drag a local image into the editor. Write a caption below an inline image. Images up to 20 MB and 40 megapixels are accepted. No remote image links are needed for reading.
 - Settings groups topics, article types and frequent sources under TYPE, TOPIC and SOURCE. Drag a handle or focus it and use the up and down arrows to reorder items. Each library remembers its order. SNS stays first in TYPE. Type and topic names can change without changing article assignments or type icons. Reassign articles, drafts and trash before removing a type. SNS is built in because it has special title and author rules. Renaming a source shortcut leaves archived source names intact. Select Other to enter a custom name.
 - Added shows the local date of the first save, including drafts. Published shows the publication date entered in Details.
-- Search matches both titles and all topics, plus the full original and translated text of untitled SNS posts. An untitled post displays its author or handle. Pin, comments, trash and restore are on the reading page. Trash has no automatic expiry.
-- Original and Translation are separate tabs. Comments are shared. Saving an existing article updates it directly. There is no version history. Use Backup before large edits.
+- Search matches authors, original and translated titles and subtitles. Existing libraries use these fields as soon as they open. An untitled SNS post displays its author or handle. Pin, comments, trash and restore are on the reading page. Trash has no automatic expiry.
+- Original and Translation each have their own subtitle, URL, author, source and publication date. SNS posts can also store a separate translation handle. Empty attribution fields are omitted in the reader. Comments are shared. Saving an existing article updates it directly. There is no version history. Use Backup before large edits.
+
+In Related Contents at the bottom of an archived article, search by ID or title and choose Add. The link appears on both articles, follows title changes and can be removed from either side.
 
 ## Build from source
 

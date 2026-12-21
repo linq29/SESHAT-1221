@@ -57,6 +57,10 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     async function widths() {
       for (const width of [1240, 901, 900, 561, 560, 390]) {
         await page.setViewportSize({ width, height: 850 });
+        const contents = page.locator(".reading > nav");
+        if (width > 900 && await contents.count()) {
+          expect(await contents.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(200);
+        }
         if (process.env.VISUAL)
           await page.screenshot({
             path:
@@ -108,9 +112,10 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await date.fill("2026-12-20");
     await date.press("Enter");
     await expect(btn("Published date")).toContainText("2026-12-20");
-    await page
-      .getByPlaceholder("Original title")
-      .fill("原文 · 資料 " + "LongTitle".repeat(14));
+    const originalTitle = page.getByPlaceholder("Original title");
+    await originalTitle.fill("原文 · 資料 " + "LongTitle".repeat(14));
+    await expect(originalTitle).toHaveCSS("outline-style", "none");
+    await expect(originalTitle).toHaveCSS("caret-color", "rgb(45, 212, 191)");
     await btn("New topic").click();
     await page
       .getByRole("dialog")
@@ -143,6 +148,8 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await expect(body.locator("h2")).toHaveCSS("font-weight", "700");
     await expect(body).toHaveCSS("font-family", /Noto Sans/);
     await body.focus();
+    await expect(body).toHaveCSS("outline-style", "none");
+    await expect(body).toHaveCSS("caret-color", "rgb(45, 212, 191)");
     await expect(body).toHaveCSS("box-shadow", "none");
     await page
       .locator(".toolbar:visible input[type=file]")
@@ -155,11 +162,23 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await page.keyboard.insertText("Manual caption");
     await tab("Translation").click();
     await page.getByPlaceholder("Translated title").fill("译文");
+    await page.getByPlaceholder("Translated subtitle").fill("译文副标题");
+    await expect(page.getByPlaceholder("Author(s)")).toHaveValue("");
+    await page.getByPlaceholder("Author(s)").fill("Translation Author");
+    await page.getByPlaceholder("Translated URL").fill("https://example.org/translation");
+    await pick("Source", "Bilibili");
+    await btn("Published date").click();
+    await date.fill("2026-12-21");
+    await date.press("Enter");
     await paste("<h2>开篇</h2><p>翻译。</p><h3>结束</h3>");
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await widths();
     await btn("Done").first().click();
     await expect(page.locator("article")).toHaveAttribute("lang", "zh-CN");
+    await expect(page.locator("article .subtitle")).toHaveText("译文副标题");
+    await expect(page.getByText("Translation Author via Bilibili")).toBeVisible();
+    await expect(page.getByText("Example Author via Zenn")).toHaveCount(0);
+    await expect(page.locator("article time")).toHaveAttribute("datetime", "2026-12-21");
     await tab("Original").click();
     await page.getByRole("link", { name: "Last" }).click();
     await expect
@@ -288,13 +307,55 @@ test("capture, read, manage and restore offline", async ({ page }) => {
       await shortTitle.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
     await widths();
-    await page.getByRole("searchbox").fill("searchable");
+    const searchBox = page.getByRole("searchbox");
+    await searchBox.fill("searchable");
+    await expect(page.getByText("No matching clippings")).toBeVisible();
+    await searchBox.fill("example author");
     await expect(page.locator("tbody tr")).toHaveCount(1);
+    await expect(page.locator("tbody tr")).toContainText("Example Author");
+    await searchBox.clear();
     await page.getByText("@user").click();
     await btn("Trash").click();
     await page.getByRole("tab", { name: /Trash/ }).click();
     await page.getByText("@user").click();
     await btn("Restore").click();
+    const related = page.getByRole("region", { name: "Related contents" });
+    const findRelated = related.getByRole("searchbox");
+    await findRelated.fill("原文");
+    await expect(related.getByRole("button", { name: /^Add #1/ })).toBeVisible();
+    await findRelated.fill("#1");
+    await related.getByRole("button", { name: /^Add #1/ }).click();
+    const relatedTitle = related.getByRole("link", { name: /^#1/ });
+    const removeRelated = related.getByRole("button", { name: /^Remove link/ });
+    await expect(removeRelated.locator("svg.lucide-trash-2")).toBeVisible();
+    await expect(relatedTitle).toHaveCSS("white-space", "nowrap");
+    await expect(relatedTitle).toHaveCSS("text-overflow", "ellipsis");
+    await expect(relatedTitle).toHaveAttribute("title", (await relatedTitle.innerText()).trim());
+    for (const width of [1240, 901, 900, 561, 560, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      const layout = await relatedTitle.evaluate((link) => {
+        const row = link.parentElement!.getBoundingClientRect();
+        const title = link.getBoundingClientRect();
+        const icon = link.parentElement!.querySelector("button")!.getBoundingClientRect();
+        return {
+          clipped: link.scrollWidth > link.clientWidth,
+          sameRow: icon.top < title.bottom && icon.bottom > title.top,
+          toTheRight: icon.left >= title.right && icon.right <= row.right + 1,
+          overflow: document.documentElement.scrollWidth,
+        };
+      });
+      expect(layout).toEqual({ clipped: true, sameRow: true, toTheRight: true, overflow: width });
+    }
+    await page.setViewportSize({ width: 1240, height: 850 });
+    await relatedTitle.click();
+    await expect(related.getByRole("link", { name: /^#2/ })).toBeVisible();
+    await btn("Edit").first().click();
+    await page.getByPlaceholder("Original title").fill("Renamed clipping");
+    await btn("Done").first().click();
+    await related.getByRole("link", { name: /^#2/ }).click();
+    await expect(related.getByRole("link", { name: "#1 · Renamed clipping" })).toBeVisible();
+    await related.getByRole("button", { name: /^Remove link/ }).click();
+    await expect(related.getByRole("link")).toHaveCount(0);
     await expect(btn("Edit")).toBeVisible();
     await btn("Settings").click();
     await btn("Rename NEWS").click();

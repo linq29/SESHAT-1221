@@ -18,6 +18,7 @@ import {
   title,
   handleName,
 } from "./model";
+import { RelatedContents } from "./RelatedContents";
 import { content } from "./content";
 import { Badge, Button, Switch, useDialog } from "./ui";
 import { Textarea } from "@/components/retroui/Textarea";
@@ -30,6 +31,7 @@ export function Reader({
   a,
   cfg,
   tr,
+  openArticle,
   switchTo,
   home,
   edit,
@@ -38,6 +40,7 @@ export function Reader({
   a: Article;
   cfg: Config;
   tr: boolean;
+  openArticle: (id: number) => void;
   switchTo: (t: boolean) => void;
   home: () => void;
   edit: () => void;
@@ -52,11 +55,21 @@ export function Reader({
   const prose = useRef<HTMLDivElement>(null),
     box = useRef<HTMLTextAreaElement>(null);
   const raw = tr ? a.translation : a.body;
+  const subtitle = tr ? a.translatedSubtitle : a.subtitle;
   const sns = a.typeId === cfg.categoryIds.types.SNS;
-  const credit = [a.author, sns && handleName(a.handle ?? "")]
+  const author = (tr ? a.translatedAuthor : a.author)?.trim();
+  const handle = tr ? a.translatedHandle : a.handle;
+  const source = (tr ? a.translatedSource : a.source)?.trim();
+  const date = (tr ? a.translatedDate : a.date)?.trim();
+  const url = (tr ? a.translatedUrl : a.url)?.trim();
+  const credit = [author, sns && handleName(handle ?? "")]
     .filter(Boolean)
     .join(" · ");
-  const creditInTitle = sns && !a.title.trim() && !(tr && a.translated);
+  const creditInTitle = !tr && sns && !a.title.trim();
+  const showCredit = creditInTitle ? "" : credit;
+  const heading = tr
+    ? a.translated || a.title.trim() || (sns ? "SNS post #" + a.id : "Untitled draft")
+    : title(a, cfg);
   const { html, heads } = useMemo(() => {
     const wrap = content(raw, true);
     const heads = Array.from(
@@ -195,6 +208,12 @@ export function Reader({
             <div className="grow" />
             {(tr ||
               a.translated ||
+              a.translatedSubtitle ||
+              a.translatedAuthor?.trim() ||
+              a.translatedSource?.trim() ||
+              a.translatedUrl?.trim() ||
+              a.translatedDate?.trim() ||
+              a.translatedHandle?.trim() ||
               (a.translation && a.translation !== "<p></p>")) && (
               <Switch
                 items={{ original: "Original", translation: "Translation" }}
@@ -207,26 +226,26 @@ export function Reader({
               />
             )}
           </div>
-          <h1>{(tr && a.translated) || title(a, cfg)}</h1>
-          {a.subtitle && <p className="subtitle">{a.subtitle}</p>}
-          <div className="row mb-4">
-            {((credit && !creditInTitle) || a.source) && (
+          <h1>{heading}</h1>
+          {subtitle && <p className="subtitle">{subtitle}</p>}
+          <div className="row mb-4" hidden={!showCredit && !source && !date && !url}>
+            {(showCredit || source) && (
               <span>
-                {!creditInTitle && credit}
-                {!creditInTitle && credit && a.source && " via "}
-                {a.source && <strong>{a.source}</strong>}
+                {showCredit}
+                {showCredit && source && " via "}
+                {source && <strong>{source}</strong>}
               </span>
             )}
-            {a.date && (
-              <time className="article-date" dateTime={a.date}>
-                {a.date}
+            {date && (
+              <time className="article-date" dateTime={date}>
+                {date}
               </time>
             )}
-            {a.url && (
+            {url && (
               <Button
                 variant="link"
                 size="sm"
-                onClick={() => openUrl(a.url).catch(report)}
+                onClick={() => openUrl(url).catch(report)}
               >
                 <ExternalLink />
                 Source
@@ -319,6 +338,7 @@ export function Reader({
               </>
             )}
           </section>
+          {a.status === "archive" && a.id && <RelatedContents id={a.id} cfg={cfg} open={openArticle} tr={tr} />}
         </article>
         {toc && (
           <nav>

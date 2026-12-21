@@ -132,7 +132,7 @@ export function Archive({
             type="search"
             className="pl-10 h-10"
             aria-label="Search"
-            placeholder="Search titles and topics…"
+            placeholder="Search titles and authors…"
             value={f.q}
             onChange={(e) => patch({ q: e.target.value })}
           />

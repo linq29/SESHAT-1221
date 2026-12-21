@@ -18,10 +18,26 @@ fn portable_snapshot_and_name_migration() -> Result<()> {
         [json!({"topics":["A"],"sources":[]})],
     )?;
     for (i, s) in [(128, "archive"), (133, "draft"), (139, "trash")] {
-        let article = json!({"id":i,"status":s,"type":"News","primary":"A","extra":["Lost"],"comments":[{"text":"Private"}],"body":"<p>日本語</p>","translation":"中文","title":"Example","cover":"/media/test.png","revision":"old"});
+        let article = json!({
+            "id":i,"status":s,"type":if i == 133 { "SNS" } else { "News" },
+            "primary":"A","extra":["Lost"],"comments":[{"text":"Private"}],
+            "author":"Old Author","title":if i == 133 { "" } else { "Example" },
+            "subtitle":"Historic Subtitle","translated":"旧译标题",
+            "body":"<p>日本語</p>","translation":"中文","cover":"/media/test.png",
+            "created":"2024-01-02T10:00:00Z","updated":"2024-01-03T10:00:00Z","revision":"old"
+        });
+        let mut summary = article.clone();
+        for key in ["body", "translation", "comments"] {
+            summary.as_object_mut().unwrap().remove(key);
+        }
         db.execute(
-            "INSERT INTO articles VALUES(?,?,?,'')",
-            params![i, article, article],
+            "INSERT INTO articles VALUES(?,?,?,?)",
+            params![
+                i,
+                article,
+                summary,
+                if i == 133 { "日本語 中文" } else { "" }
+            ],
         )?;
     }
     drop(db);
@@ -33,6 +49,23 @@ fn portable_snapshot_and_name_migration() -> Result<()> {
     assert_eq!(article["primaryId"], cfg["categoryIds"]["topics"]["A"]);
     assert_eq!(article["extraIds"][0], cfg["categoryIds"]["topics"]["Lost"]);
     assert_eq!(article["typeId"], cfg["categoryIds"]["types"]["NEWS"]);
+    assert_eq!(article["created"], "2024-01-02T10:00:00Z");
+    assert_eq!(article["updated"], "2024-01-03T10:00:00Z");
+    assert_eq!(article["body"], "<p>日本語</p>");
+    assert_eq!(article["translation"], "中文");
+    for q in ["old author", "example", "historic subtitle", "旧译标题"] {
+        let result = run(&root, "list", json!({"q":q}))?;
+        assert_eq!(result["total"], 1);
+        assert_eq!(result["rows"][0]["id"], 128);
+    }
+    for q in ["日本語", "中文"] {
+        assert_eq!(
+            run(&root, "list", json!({"status":"draft","q":q}))?["total"],
+            0
+        );
+    }
+    let old_sns = run(&root, "list", json!({"status":"draft","q":"old author"}))?;
+    assert_eq!(old_sns["rows"][0]["id"], 133);
     assert_eq!(
         cfg["types"],
         json!(["SNS", "NEWS", "INTV", "REVW", "JOUR", "REF", "Other"])
@@ -71,9 +104,9 @@ fn stable_ids_and_search() -> Result<()> {
     let cfg = topic("", "One")?;
     let id = &cfg["categoryIds"]["topics"]["One"];
     let sns = &cfg["categoryIds"]["types"]["SNS"];
-    let draft = json!({"typeId":sns,"primaryId":id,"extraIds":[],"title":"","translated":"","body":"<p>Straße</p><script>bad</script>","translation":"<p>搜索</p>","comments":[],"status":"archive"});
+    let draft = json!({"typeId":sns,"primaryId":id,"extraIds":[],"author":"Straße","title":"","translated":"","body":"<p>Original body</p><script>bad</script>","translation":"<p>搜索</p>","comments":[],"status":"archive"});
     let a = call("save", draft.clone())?;
-    assert_eq!(a["body"], "<p>Straße</p>");
+    assert_eq!(a["body"], "<p>Original body</p>");
     let changed = call(
         "comment",
         json!({"index":-1,"text":"secret","id":a["id"],"revision":a["revision"]}),
@@ -84,10 +117,24 @@ fn stable_ids_and_search() -> Result<()> {
     assert_eq!(topic("One", "Two")?["categoryIds"]["topics"]["Two"], *id);
     let mut titled = draft.clone();
     titled["title"] = json!("News");
+    titled["subtitle"] = json!("Secondary heading");
+    titled["translated"] = json!("翻译标题");
+    titled["translatedSubtitle"] = json!("独立的译文副标题");
     call("save", titled)?;
-    for (q, n) in [("STRASSE", 1), ("搜索", 1), ("secret", 0), ("Two", 2)] {
+    for (q, n) in [
+        (" STRASSE ", 2),
+        ("news", 1),
+        ("SECONDARY", 1),
+        ("翻译标题", 1),
+        ("独立的译文副标题", 1),
+        ("original body", 0),
+        ("搜索", 0),
+        ("secret", 0),
+        ("Two", 0),
+    ] {
         assert_eq!(call("list", json!({"q":q}))?["total"], n)
     }
+    assert_eq!(call("list", json!({"topicId":id}))?["total"], 2);
     let mut deleted = changed;
     deleted["status"] = json!("trash");
     let trash = call("save", deleted)?;

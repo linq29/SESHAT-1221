@@ -37,9 +37,15 @@ export function Compose({
   const [state, status] = useState(a.id ? "Saved" : "New draft"),
     [busy, lock] = useState(false);
   const [duplicate, notice] = useState<number | null>(null);
-  const [other, manual] = useState(
-    !!a.source && !cfg.sources.includes(a.source),
-  );
+  const sourceKey = tr ? "translatedSource" : "source";
+  const dateKey = tr ? "translatedDate" : "date";
+  const urlKey = tr ? "translatedUrl" : "url";
+  const url = a[urlKey]?.trim();
+  const [sourceModes, setSourceModes] = useState(() => ({
+    source: !!initial.source && !cfg.sources.includes(initial.source),
+    translatedSource: !!initial.translatedSource && !cfg.sources.includes(initial.translatedSource),
+  }));
+  const other = sourceModes[sourceKey];
   const [pending, count] = useState(0);
   const { ask, dialog } = useDialog();
   const data = useRef({
@@ -153,8 +159,8 @@ export function Compose({
     let active = true;
     notice(null);
     const timer = setTimeout(() => {
-      if (a.url)
-        api<number | null>("duplicate", { url: a.url, id: a.id })
+      if (url)
+        api<number | null>("duplicate", { url, id: a.id })
           .then((id) => {
             if (active) notice(id);
           })
@@ -164,7 +170,7 @@ export function Compose({
       clearTimeout(timer);
       active = false;
     };
-  }, [a.url, a.id]);
+  }, [url, a.id]);
   const add: ImportImage = async (source) => {
     count(++data.pending);
     try {
@@ -183,6 +189,11 @@ export function Compose({
       | "title"
       | "subtitle"
       | "translated"
+      | "translatedSubtitle"
+      | "translatedUrl"
+      | "translatedAuthor"
+      | "translatedSource"
+      | "translatedHandle"
       | "url"
       | "source"
       | "author"
@@ -195,7 +206,8 @@ export function Compose({
         lang={
           key === "title" || key === "subtitle"
             ? langs[a.lang]
-            : key === "translated"
+            : key === "translated" || key === "translatedSubtitle" ||
+                key === "translatedAuthor" || key === "translatedSource"
               ? "zh-CN"
               : "en"
         }
@@ -262,7 +274,9 @@ export function Compose({
             {tr
               ? field("translated", "Translated title")
               : field("title", "Original title")}
-            {!tr && field("subtitle", "Subtitle")}
+            {tr
+              ? field("translatedSubtitle", "Translated subtitle")
+              : field("subtitle", "Subtitle")}
           </div>
           <RichText
             hidden={tr}
@@ -295,7 +309,7 @@ export function Compose({
             />
           </label>
           {pick("lang", "Language", Object.keys(langs))}
-          {field("url", "Original URL")}
+          {field(urlKey, tr ? "Translated URL" : "Original URL")}
           {duplicate && (
             <small role="status">URL already saved · #{duplicate}</small>
           )}
@@ -303,21 +317,22 @@ export function Compose({
             Source
             <Pick
               name="Source"
-              value={other ? "Other" : a.source}
+              value={other ? "Other" : (a[sourceKey] ?? "")}
               empty="Select source"
               options={[...cfg.sources, "Other"]}
               change={(source) => {
-                manual(source === "Other");
-                change({ source: source === "Other" ? "" : source });
+                setSourceModes({ ...sourceModes, [sourceKey]: source === "Other" });
+                change({ [sourceKey]: source === "Other" ? "" : source });
               }}
             />
           </label>
-          {other && field("source", "Other source")}
-          {field("author", "Author(s)")}
-          {sns && field("handle", "Account handle")}
+          {other && field(sourceKey, "Other source")}
+          {field(tr ? "translatedAuthor" : "author", "Author(s)")}
+          {sns && field(tr ? "translatedHandle" : "handle", "Account handle")}
           <DatePicker
-            value={a.date ?? ""}
-            change={(date) => change({ date })}
+            key={dateKey}
+            value={a[dateKey] ?? ""}
+            change={(date) => change({ [dateKey]: date })}
           />
           <label>
             Primary topic

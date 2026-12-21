@@ -4,6 +4,17 @@ venv/
 __pycache__/
 node_modules/
 .DS_Store
+desktop.ini
+.env
+.env.*
+!.env.example
+
+# Local signing credentials
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
 
 # Private library, saved location and backups
 library.json

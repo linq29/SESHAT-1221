@@ -183,6 +183,8 @@ function App() {
           </Suspense>
         ) : (
           <Reader
+            key={article.id}
+            openArticle={open}
             a={article}
             cfg={cfg}
             tr={tr}

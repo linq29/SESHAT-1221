@@ -144,7 +144,7 @@ fn remove(db: &Connection, k: &str, id: &Value) -> Result<()> {
             .as_array_mut()
             .context("Invalid topics")?
             .retain(|v| v != id);
-        write_doc(db, &mut a, None)?;
+        write_doc(db, &mut a)?;
     }
     Ok(())
 }

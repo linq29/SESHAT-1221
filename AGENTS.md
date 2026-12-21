@@ -30,19 +30,20 @@ Design for three recurring tasks. Make capture quick, make an old clipping easy 
 | `src/style.css`, `index.html`, `public/files.svg` | Tailwind theme, fonts, responsive layout and illustration |
 | `src-tauri/src/main.rs` | Desktop integration, native pickers, library preference and local image protocol |
 | `src-tauri/src/lib.rs`, `categories.rs`, `files.rs` | SQLite transactions and list assembly, category migration, uploads and ZIP snapshots |
-| `src-tauri/src/search.rs` | Body search text and matching rules for titles, topics and body text |
+| `src-tauri/src/search.rs` | Author and title search and topic filtering |
 | `src-tauri/icon.png`, `src-tauri/icons/` | Source artwork and generated desktop icons |
 | `src-tauri/tauri.conf.json`, `src-tauri/capabilities/` | Window, packaging and permissions |
 
-Work from the project root. Use `npm ci`, `npm run build`, `npm test` and `npm run test:ui`. The UI test uses Chrome with intercepted requests and a Rust example restricted to a temporary library. Use `npm run dev -- --library PATH` for a native disposable session. Keep assets in the Vite build and use the native WebView. Build a Windows installer after an update only when the owner explicitly requests one. Test releases on both target systems where available. See README for packaging commands.
+Work from the project root. Use `npm ci`, `npm run build`, `npm test` and `npm run test:ui`. The UI test uses Chrome with intercepted requests and a Rust example restricted to a temporary library. Use `npm run dev -- --library PATH` for a native disposable session. Keep assets in the Vite build and use the native WebView. After each feature update, build the macOS app with `npm run desktop -- --bundles app`, verify it with a disposable library, and replace `dist/SESHAT-1221.app`. Build a Windows installer after an update only when the owner explicitly requests one. Test releases on both target systems where available. See README for packaging commands.
 
 ## Visual direction
 
 Use the RetroUI light theme with a teal primary color, square corners, black 2px borders and hard shadows. Primary is #2dd4bf, hover #14b8a6, accent #fae583, pinned row #fff8d6, background #f5ece7 and card #fff. Keep the reading surface quiet and preserve visible keyboard focus. Use the official Button, Input, Textarea, Select, Checkbox, Table, Badge, Tabs, Dialog, Tooltip, Sonner, Menu and Popover. Compose alert dialogs, pagination and toolbar controls from those components. Keep file and directory selection native.
 
-- Keep the shell at `min(1190px, 92%)` as a baseline. The editor has a 320px details column. The reading grid allows 830px for the article including padding. Both use a 24px gap.
+- Keep the shell at `min(1190px, 92%)` as a baseline. The editor has a 320px details column. The reading grid allows up to 830px for the article including padding and reserves at least 200px for a visible side-by-side contents column. Both use a 24px gap.
 - At 900px and below, stack editor and reader columns, move contents above the article and wrap list rows. At 560px and below, tighten controls and reduce prose to 16px. Test just above and below both breakpoints.
 - Scope changes carefully. The archive uses Badge for topic chips while pasted prose uses `em` for emphasis. Keep `[hidden]` effective when changing flex or grid layouts. Preserve the sticky toolbar, visible save state and reachable action buttons.
+- Text fields and the rich-text editor use the primary teal caret. Focused text fields tint their existing border and omit the outer focus outline.
 
 ### Typography and language
 
@@ -66,12 +67,13 @@ Share prose spacing and formatting between the reader and Tiptap through `.prose
 - Archive is home. Keep the column order `TYPE · TAG · TITLE · AUTHOR · PUBLISHED · ADDED · LANG`. TAG shows the primary topic as a pill. AUTHOR shows the author or falls back to the source. Keep filters in Type, Topic, Language and Added order. ADDED shows the local date of the first save, including drafts. Covers are optional. Keep extra topics and full metadata in the reader. Default order is pinned first, then newest additions.
 - Above 900px, center both headers and values for TYPE, PUBLISHED, ADDED and LANG. Also center the TAG and TITLE headers. Size the TAG column to its content with 1em padding on each side. Limit chips to 6em, truncate with an ellipsis and expose the full label on hover.
 - The default mappings are 💬 SNS, 📰 NEWS, 🎙 INTV, 📝 REVW, 📓 JOUR, 📚 REF and 📄 Other. Custom types use 📄. Keep Settings, the type filter and the editor in sync. Use permanent IDs for article types, primary topics and additional topics. Rename labels in settings without rewriting articles or changing type icons. Never reuse deleted IDs. Reassign affected articles, drafts and trash before removing a type. Keep SNS fixed because it has special title and author rules.
+- Keep Related Contents titles on one line. Use an ellipsis for overflow, expose the full title on hover and keep the remove icon on the right.
 - Fit the Archive TITLE preview to one line in the available column width, allowing space for the pin. Use CSS ellipsis on overflow and expose the full title on hover and to assistive technology.
 - Untitled SNS posts show author or handle, with a post number as fallback. Display handles with one leading `@`. Preserve SNS line breaks and blank lines. Never generate a title or excerpt from the body.
 - Keep Settings in TYPE, TOPIC, SOURCE order and open TYPE first. Save drag and keyboard ordering per library. Keep SNS first with the same 56px minimum row height as its peers. Use labeled icons for rename and remove. Default new articles to the first non-SNS type when available.
-- Search original and translated titles plus primary and additional topics. Only untitled SNS posts also match full original and translated body text. Exclude comments.
+- Search authors, original and translated titles and subtitles. Use the existing article summaries so older libraries do not need a search index rebuild.
 - Require one primary topic for archived articles. Allow additional topics and incomplete drafts. Keep frequent sources selectable and allow manual entry through Other. A duplicate URL triggers an inline notice without blocking save.
-- Keep Original and Translation independently editable and readable, one at a time. An article may have an optional subtitle. In the byline, join author and bold source with “ via ” when both are present. Both share multiple private comments with creation and edit dates. Comment changes leave the article edit date intact.
+- Keep Original and Translation independently editable and readable, one at a time. Each language may have its own optional subtitle, URL, author, source, publication date and SNS handle. The reader omits empty attribution fields for the selected language. In the byline, join author and bold source with “ via ” when both are present. Both share multiple private comments with creation and edit dates. Comment changes leave the article edit date intact.
 - Preserve autosave, drafts, pinning, reversible trash and explicit permanent deletion. Back keeps the current edits. Cancel restores the article or draft to the state it had when the editor opened, including changes written by autosave. Done saves to the archive. The wordmark returns to Archive, and Page Top appears after scrolling. Keep failure messages visible and avoid losing edits when switching tabs.
 
 ## Before handing off a visual change
