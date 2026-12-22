@@ -1,8 +1,8 @@
 # SESHAT-1221
 
-> This project is pure vibe-coding. While I do my best to keep track of all the little details as I add features, but I may have missed something big.
+> This is a pure vibe-coding project (plus a little manual poking). I try my best to follow through on the details and all the new features I added, but some essential issues may have quietly slipped past me
 
-> This README is still under construction, too. After three sleepless nights, I owe it another pass (and myself a nap). sorri
+> This README.md is also still under construction 'cause I haven't had time to work on it (yet) after three sleepless nights sorri
 
 ## About
 
@@ -11,7 +11,7 @@
 **What's in the name?**
 
 - **SESHAT:** the ancient Egyptian goddess of writing and record-keeping.
-- **1221:** Codex and I started this project on 21 December (12/21). I like that 1221 reads the same forwards and backwards. To me, it captures the balance between taking knowledge in and putting it back out into the world.
+- **1221:** I (and Codex) started this project on 21 December (12/21). But it's also a mirror number and to me, it captures the balance between input and output.
 
 ## Stack
 
@@ -100,7 +100,7 @@ Ongoing since 21 December 2026.
 - Use one device at a time, and never merge separately edited copies.
 - Keep the library outside the app, build and distribution folders.
 
-> **Heads-up:** there's no login or encryption, so protect your files and backups.
+> **Heads-up:** there's no login or encryption (for now), so protect your files and backups.
 
 ### Build from source
 
