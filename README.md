@@ -1,5 +1,9 @@
 # SESHAT-1221
 
+> This is a pure vibe-coding project and, while I try my best to follow through on the details and new features, it's very possible that essential issues have slipped my mind.
+
+> README.md is also still under construction 'cause I haven't had time to work on it (yet) after three sleepless nights sorri
+
 SESHAT-1221 is a private desktop clipping archive for macOS and Windows. You can save original articles, translations, pictures and dated comments, then carry the library between computers. The Tauri 2 application embeds the React UI and talks directly to Rust and SQLite. It works offline. Google Fonts are optional.
 
 ## Open the app
