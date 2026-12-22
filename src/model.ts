@@ -1,12 +1,37 @@
-export type Kind = "types" | "topics" | "sources";
+export type Kind = "types" | "topics" | "sources" | "platforms";
+export type Account = {
+  id: string;
+  source: string;
+  prefix?: string;
+  handle: string;
+  retired?: boolean;
+};
+export type Publication = {
+  source: string;
+  accountId?: string;
+  handle?: string;
+  url?: string;
+  postId: string;
+  date: string;
+};
 export type Config = Record<Kind, string[]> & {
   categoryIds: Record<"types" | "topics", Record<string, string>>;
+  accounts?: Account[];
+  platformIcons?: Record<string, string>;
   typeIcons: Record<string, string>;
 };
 export type Library = { library: string; config: Config };
-export type Status = "archive" | "draft" | "trash";
+export type Status = "archive" | "work" | "draft" | "trash";
 export type Article = {
   id?: number;
+  number?: number;
+  work?: boolean;
+  draftLinks?: number[];
+  translator?: "Me" | "Others";
+  postStatus?: string;
+  translatedPostStatus?: string;
+  posts?: Publication[];
+  translatedPosts?: Publication[];
   revision?: string;
   created?: string;
   updated?: string;
@@ -75,7 +100,7 @@ export const title = (a: Brief, cfg: Config) =>
   (a.title.trim() ? a.title : "") ||
   (a.typeId === cfg.categoryIds.types.SNS
     ? [a.author, handleName(a.handle ?? "")].filter(Boolean).join(" · ") ||
-      "SNS post #" + a.id
+      "SNS post #" + (a.number ?? "draft")
     : "Untitled draft");
 export const blank = (cfg: Config): Article => ({
   typeId: cfg.categoryIds.types[cfg.types[1] ?? "SNS"],
@@ -98,4 +123,15 @@ export const blank = (cfg: Config): Article => ({
   status: "draft",
   comments: [],
 });
-export const path = (id: number) => "/articles/" + id + "/";
+export const path = (a: Brief) =>
+  a.number ? (a.work ? "/works/" : "/articles/") + a.number + "/" : "/";
+
+export function publicationUrl(post: Publication, cfg: Config) {
+  const prefix = cfg.accounts?.find(
+    (account) => account.id === post.accountId,
+  )?.prefix;
+  const id = post.postId?.trim();
+  if (!id) return "";
+  const url = prefix ? prefix + encodeURIComponent(id) : post.url;
+  return url && /^https?:\/\//i.test(url) ? url : "";
+}

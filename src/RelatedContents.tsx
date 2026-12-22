@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { GripVertical, Trash2 } from "lucide-react";
 import { api, report } from "./api";
 import { type Brief, type Config, path, title } from "./model";
 import { Button, Input, Tip } from "./ui";
@@ -8,11 +8,13 @@ export function RelatedContents({
   id,
   cfg,
   open,
+  stage,
   tr,
 }: {
   id: number;
   cfg: Config;
-  open: (id: number) => void;
+  stage?: (ids: number[]) => void;
+  open?: (id: number) => void;
   tr: boolean;
 }) {
   const [links, setLinks] = useState<Brief[]>([]);
@@ -22,6 +24,7 @@ export function RelatedContents({
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
+    if (!id) return;
     api<Brief[]>("related", { id })
       .then((rows) => {
         if (active) setLinks(rows);
@@ -35,9 +38,12 @@ export function RelatedContents({
     let active = true;
     if (!query.trim()) return;
     const timer = setTimeout(() => {
-      api<Brief[]>("relatedSearch", { id, q: query })
+      api<Brief[]>("relatedSearch", { id: stage ? 0 : id, q: query })
         .then((rows) => {
-          if (active) setMatches(rows);
+          if (active)
+            setMatches(
+              rows.filter((row) => !links.some((link) => link.id === row.id)),
+            );
         })
         .catch(report);
     }, 150);
@@ -45,41 +51,94 @@ export function RelatedContents({
       active = false;
       clearTimeout(timer);
     };
-  }, [id, query, version]);
+  }, [id, query, version, links]);
   async function change(op: "relate" | "unrelate", target: number) {
     setBusy(true);
     try {
-      await api(op, { id, target });
+      if (stage) {
+        const next =
+          op === "relate"
+            ? [...links, matches!.find((a) => a.id === target)!]
+            : links.filter((a) => a.id !== target);
+        setLinks(next);
+        stage(next.map((a) => a.id!));
+      } else await api(op, { id, target });
       setQuery("");
       setMatches(null);
-      refresh((v) => v + 1);
+      if (!stage) refresh((v) => v + 1);
     } catch (err) {
       report(err);
     } finally {
       setBusy(false);
     }
   }
+  const articles = links.filter((a) => !a.work);
+  const works = links.filter((a) => a.work);
+  async function move(from: number, to: number) {
+    if (busy || from === to || to < 0 || to >= articles.length) return;
+    const order = articles.map((a) => a.id);
+    order.splice(to, 0, ...order.splice(from, 1));
+    if (stage) {
+      setLinks(order.map((id) => articles.find((a) => a.id === id)!));
+      stage(order as number[]);
+      return;
+    }
+    setBusy(true);
+    try {
+      await api("orderLinks", { id, order });
+      refresh((v) => v + 1);
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy(false);
+    }
+  }
   const caption = (a: Brief) =>
-    "#" + a.id + " · " + ((tr && a.translated) || title(a, cfg));
+    (a.status === "trash" ? "In Trash · " : "") +
+    "#" +
+    (a.number ?? "draft") +
+    " · " +
+    ((tr && a.translated) || title(a, cfg));
   return (
     <section
       className="border-t-2 pt-6 mt-6 grid grid-cols-1 gap-3"
       aria-label="Related contents"
     >
-      <h2>RELATED CONTENTS</h2>
-      {links.map((a) => (
+      <h2>RELATED ARTICLES</h2>
+      {articles.map((a, i) => (
         <div
-          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3"
+          className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3"
           key={a.id}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            const from = e.dataTransfer.getData("application/x-article");
+            if (from) void move(Number(from), i);
+          }}
         >
+          <button
+            aria-label={"Move " + caption(a)}
+            draggable
+            onDragStart={(e) =>
+              e.dataTransfer.setData("application/x-article", String(i))
+            }
+            onKeyDown={(e) => {
+              if (["ArrowUp", "ArrowDown"].includes(e.key)) {
+                e.preventDefault();
+                void move(i, i + (e.key === "ArrowUp" ? -1 : 1));
+              }
+            }}
+          >
+            <GripVertical />
+          </button>
           <a
             className="min-w-0 truncate"
             title={caption(a)}
-            href={path(a.id!)}
+            href={open && a.status !== "trash" ? path(a) : undefined}
             onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              open(a.id!);
+              if (a.status !== "trash") open?.(a.id!);
             }}
           >
             {caption(a)}
@@ -122,6 +181,25 @@ export function RelatedContents({
           <span className="truncate">Add {caption(a)}</span>
         </Button>
       ))}
+      {!!works.length && (
+        <>
+          <h2>REFERENCED BY</h2>
+          {works.map((a) => (
+            <a
+              key={a.id}
+              className="truncate"
+              title={caption(a)}
+              href={a.status !== "trash" ? path(a) : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                if (a.status !== "trash") open?.(a.id!);
+              }}
+            >
+              {caption(a)}
+            </a>
+          ))}
+        </>
+      )}
     </section>
   );
 }

@@ -109,9 +109,31 @@ async fn archive(state: tauri::State<'_, Library>, op: String, p: Value) -> Resu
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{e:#}"))
 }
+fn update_minimum(window: &tauri::WebviewWindow) {
+    if let Ok(Some(screen)) = window.current_monitor() {
+        let width = screen.size().width as f64 / screen.scale_factor();
+        let _ = window.set_min_size(Some(tauri::LogicalSize::new(width / 2., 480.)));
+    }
+}
 fn main() {
     tauri::Builder::default()
         .manage(Library::default())
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                update_minimum(&window);
+                let handle = window.clone();
+                window.on_window_event(move |event| {
+                    if matches!(
+                        event,
+                        tauri::WindowEvent::Moved(_)
+                            | tauri::WindowEvent::ScaleFactorChanged { .. }
+                    ) {
+                        update_minimum(&handle);
+                    }
+                });
+            }
+            Ok(())
+        })
         .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol("clipping", |ctx, request, responder| {
             let state = ctx.app_handle().state::<Library>().inner().clone();

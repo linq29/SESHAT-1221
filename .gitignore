@@ -39,3 +39,6 @@ media/
 /src-tauri/gen/
 /test-results/
 /playwright-report/
+
+# Local update checklist
+/update.md

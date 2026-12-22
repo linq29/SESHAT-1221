@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
-import { Plus, ArrowLeft, Save, Images } from "lucide-react";
+import { Plus, Save, Images, Check, Trash2, ArrowLeft } from "lucide-react";
 import { Checkbox } from "@/components/retroui/Checkbox";
 import { Popover } from "@/components/retroui/Popover";
 import { api, media, report, upload } from "../api";
-import {
-  type Article,
-  type Config,
-  langs,
-} from "../model";
-import { Button, Input, Pick, Switch, useDialog } from "../ui";
+import { type Article, type Config, langs, label } from "../model";
+import { Badge, Button, Input, Modal, Pick, Switch, useDialog } from "../ui";
 import { RichText, type ImportImage } from "./RichText";
+import { Suggestions, Publications } from "../Publishing";
+import { RelatedContents } from "../RelatedContents";
 import { DatePicker } from "./DatePicker";
+
+function contentIssues(error: unknown) {
+  const [heading, ...issues] = (
+    error instanceof Error ? error.message : String(error)
+  ).split("\n");
+  return heading === "Content warning" && issues.length ? issues : null;
+}
 
 export function Compose({
   initial,
@@ -34,116 +39,92 @@ export function Compose({
   const [session] = useState(() =>
     crypto.getRandomValues(new Uint32Array(4)).join("-"),
   );
-  const [state, status] = useState(a.id ? "Saved" : "New draft"),
-    [busy, lock] = useState(false);
+  const [busy, lock] = useState(false);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [duplicate, notice] = useState<number | null>(null);
   const sourceKey = tr ? "translatedSource" : "source";
   const dateKey = tr ? "translatedDate" : "date";
   const urlKey = tr ? "translatedUrl" : "url";
   const url = a[urlKey]?.trim();
-  const [sourceModes, setSourceModes] = useState(() => ({
-    source: !!initial.source && !cfg.sources.includes(initial.source),
-    translatedSource: !!initial.translatedSource && !cfg.sources.includes(initial.translatedSource),
-  }));
-  const other = sourceModes[sourceKey];
   const [pending, count] = useState(0);
   const { ask, dialog } = useDialog();
-  const data = useRef({
-    doc: initial,
-    version: 0,
-    saved: 0,
-    timer: 0,
-    pending: 0,
-    exiting: false,
-    cancelling: false,
-    queue: Promise.resolve(),
-  }).current;
+  const [saved, remember] = useState(initial);
+  const [prompt, confirm] = useState<
+    "discard" | "done" | "home" | "back" | "quit" | null
+  >(null);
+  const [failed, setFailed] = useState(false);
+  const data = useRef({ pending: 0, locked: false }).current;
+  const dirty = JSON.stringify(a) !== JSON.stringify(saved);
   function change(p: Partial<Article>) {
-    data.doc = { ...data.doc, ...p };
-    show(data.doc);
-    data.version++;
-    status("Unsaved");
-    clearTimeout(data.timer);
-    data.timer = window.setTimeout(() => flush().catch(report), 1050);
+    setFailed(false);
+    show((current) => ({ ...current, ...p }));
   }
-  // Serialize snapshots so a late autosave cannot replace newer edits or create a second draft.
-  function flush(finish = false) {
-    clearTimeout(data.timer);
-    const work = data.queue.then(async () => {
-      if (data.cancelling || (!finish && data.version === data.saved)) return;
-      const version = data.version;
-      status("Saving…");
-      try {
-        const saved = await api<Article>("editSave", {
-          session,
-          finish,
-          article: finish ? { ...data.doc, status: "archive" } : data.doc,
-        });
-        const { id, revision, created, updated } = saved;
-        data.doc =
-          version === data.version
-            ? saved
-            : {
-                ...data.doc,
-                id,
-                revision,
-                created,
-                updated,
-                status: saved.status,
-              };
-        show(data.doc);
-        data.saved = version;
-        status(version === data.version ? "Saved" : "Unsaved");
-      } catch (e) {
-        status("Save failed · " + String(e));
-        throw e;
-      }
-    });
-    data.queue = work.catch(() => {});
-    return work;
-  }
-  async function exit(action: "done" | "back" | "cancel" | "quit" | "home") {
-    if (data.exiting || data.pending) return;
-    data.exiting = true;
-    data.cancelling = action === "cancel";
+  async function act(
+    action: "save" | "finish" | "draft" | "discard" | "leave",
+  ) {
+    if (data.locked || data.pending) return;
+    data.locked = true;
     lock(true);
+    setFailed(false);
+    confirm(null);
     try {
-      if (data.cancelling) {
-        clearTimeout(data.timer);
-        await data.queue;
-        const restored =
-          data.saved && data.doc.id
-            ? await api<Article | null>("cancelEdit", {
-                id: data.doc.id,
-                revision: data.doc.revision,
+      let result = saved;
+      if (action === "discard") {
+        result =
+          saved !== initial && saved.id
+            ? ((await api<Article | null>("cancelEdit", {
                 session,
-              })
+                id: saved.id,
+                revision: saved.revision,
+              })) ?? initial)
             : initial;
-        leave(restored ?? initial, translation);
-        return;
+      } else if (action !== "leave") {
+        const finish = action === "finish";
+        const article = finish
+          ? { ...a, status: a.work ? "work" : "archive" }
+          : a;
+        result = await api<Article>("editSave", { session, finish, article });
+        remember(result);
+        if (action === "save") {
+          show(result);
+          return;
+        }
       }
-      await flush(action === "done");
-      while (data.saved !== data.version) await flush();
-      if (data.pending) return;
-      if (action === "quit") await getCurrentWindow().destroy();
-      else leave(data.doc, tr, action === "home");
-    } catch (e) {
-      report(e);
+      if (prompt === "quit") await getCurrentWindow().destroy();
+      else
+        leave(
+          result,
+          action === "discard" ? translation : tr,
+          prompt === "home",
+        );
+    } catch (error) {
+      setFailed(true);
+      const issues = contentIssues(error);
+      if (issues) setWarnings(issues);
+      else report("Save failed · " + String(error));
     } finally {
-      data.exiting = false;
-      data.cancelling = false;
+      data.locked = false;
       lock(false);
     }
   }
+  function exit(action: "done" | "home" | "back" | "quit") {
+    if (data.locked || data.pending || prompt) return;
+    if (dirty) confirm(action);
+    else if (action === "quit") void getCurrentWindow().destroy();
+    else if (action === "home") leave(saved, tr, true);
+    else if (action === "back") leave(saved, tr);
+    else void act(a.status === "draft" ? "finish" : "leave");
+  }
+  const onQuit = useRef(() => exit("quit"));
+  onQuit.current = () => exit("quit");
   useEffect(() => {
     const unlisten = isTauri()
       ? getCurrentWindow().onCloseRequested((e) => {
           e.preventDefault();
-          void exit("quit");
+          onQuit.current();
         })
       : null;
     return () => {
-      clearTimeout(data.timer);
       unlisten?.then((fn) => fn());
     };
   }, []);
@@ -206,8 +187,10 @@ export function Compose({
         lang={
           key === "title" || key === "subtitle"
             ? langs[a.lang]
-            : key === "translated" || key === "translatedSubtitle" ||
-                key === "translatedAuthor" || key === "translatedSource"
+            : key === "translated" ||
+                key === "translatedSubtitle" ||
+                key === "translatedAuthor" ||
+                key === "translatedSource"
               ? "zh-CN"
               : "en"
         }
@@ -232,36 +215,41 @@ export function Compose({
       />
     </label>
   );
-  const actions = () => (
-    <>
-      <Button
-        variant="outline"
-        disabled={busy || !!pending}
-        onClick={() => exit("cancel")}
-      >
-        Cancel
-      </Button>
-      <Button disabled={busy || !!pending} onClick={() => exit("done")}>
-        <Save />
-        Done
-      </Button>
-    </>
-  );
   return (
     <>
-      <div className="row actions">
+      <div className="row actions editor-actions">
         <Button
           variant="outline"
           disabled={busy || !!pending}
           onClick={() => exit("back")}
         >
-          <ArrowLeft />
-          Back
+          <ArrowLeft /> Back
         </Button>
-        <small className="grow text-right wrap-anywhere" role="status">
-          {pending ? "Saving images…" : state}
+        <small role="status" className="grow text-right text-teal-700">
+          {pending
+            ? "SAVING IMAGES…"
+            : busy
+              ? "SAVING…"
+              : failed
+                ? "SAVE FAILED"
+                : dirty
+                  ? "UNSAVED CHANGES"
+                  : "SAVED"}
         </small>
-        {actions()}
+        <Button disabled={busy || !!pending} onClick={() => act("save")}>
+          <Save />
+          Save
+        </Button>
+        <Button
+          className="bg-[#ff827a] hover:bg-[#f76860]"
+          disabled={busy || !!pending}
+          onClick={() => confirm("discard")}
+        >
+          <Trash2 /> Discard
+        </Button>
+        <Button disabled={busy || !!pending} onClick={() => exit("done")}>
+          <Check /> Done
+        </Button>
       </div>
       <div className="compose" inert={busy}>
         <section className="panel paper">
@@ -309,36 +297,59 @@ export function Compose({
             />
           </label>
           {pick("lang", "Language", Object.keys(langs))}
-          {field(urlKey, tr ? "Translated URL" : "Original URL")}
-          {duplicate && (
-            <small role="status">URL already saved · #{duplicate}</small>
+          {a.work ? (
+            <Publications
+              key={dateKey}
+              a={a}
+              cfg={cfg}
+              tr={tr}
+              change={change}
+            />
+          ) : (
+            <>
+              {field(urlKey, tr ? "Translated URL" : "Original URL")}
+              {duplicate && (
+                <small role="status">URL already saved · #{duplicate}</small>
+              )}
+              <Suggestions
+                key={sourceKey}
+                label="Source"
+                cfg={cfg}
+                value={a[sourceKey] ?? ""}
+                change={(value) => change({ [sourceKey]: value })}
+              />
+              {!tr && field("author", "Author(s)")}
+              {sns &&
+                field(tr ? "translatedHandle" : "handle", "Account handle")}
+              <DatePicker
+                key={dateKey}
+                value={a[dateKey] ?? ""}
+                change={(date) => change({ [dateKey]: date })}
+              />
+            </>
+          )}
+          {tr && (
+            <>
+              <label>
+                Translator
+                <Pick
+                  name="Translator"
+                  options={["Me", "Others"]}
+                  value={a.translator ?? "Others"}
+                  change={(value) =>
+                    change({ translator: value === "Me" ? "Me" : "Others" })
+                  }
+                />
+              </label>
+              {a.translator !== "Me" &&
+                field("translatedAuthor", "Translator name")}
+            </>
           )}
           <label>
-            Source
+            Primary tag
             <Pick
-              name="Source"
-              value={other ? "Other" : (a[sourceKey] ?? "")}
-              empty="Select source"
-              options={[...cfg.sources, "Other"]}
-              change={(source) => {
-                setSourceModes({ ...sourceModes, [sourceKey]: source === "Other" });
-                change({ [sourceKey]: source === "Other" ? "" : source });
-              }}
-            />
-          </label>
-          {other && field(sourceKey, "Other source")}
-          {field(tr ? "translatedAuthor" : "author", "Author(s)")}
-          {sns && field(tr ? "translatedHandle" : "handle", "Account handle")}
-          <DatePicker
-            key={dateKey}
-            value={a[dateKey] ?? ""}
-            change={(date) => change({ [dateKey]: date })}
-          />
-          <label>
-            Primary topic
-            <Pick
-              name="Primary topic"
-              empty="Choose a topic"
+              name="Primary tag"
+              empty="Choose a tag"
               value={a.primaryId}
               options={cfg.topics}
               cfg={cfg}
@@ -353,7 +364,7 @@ export function Compose({
           </label>
           <Popover>
             <Popover.Trigger render={<Button variant="outline" />}>
-              Additional topics ({a.extraIds.length})
+              Additional tags ({a.extraIds.length})
             </Popover.Trigger>
             <Popover.Content className="max-h-72 overflow-auto">
               {cfg.topics
@@ -376,14 +387,31 @@ export function Compose({
                     </label>
                   );
                 })}
-              {cfg.topics.length <= Number(!!a.primaryId) && "No other topics"}
+              {cfg.topics.length <= Number(!!a.primaryId) && "No other tags"}
             </Popover.Content>
           </Popover>
+          {a.extraIds.length > 0 && (
+            <div
+              className="flex flex-wrap gap-2.5 px-0.5"
+              aria-label="Selected additional tags"
+            >
+              {a.extraIds.map((id) => (
+                <Badge
+                  key={id}
+                  size="sm"
+                  variant="surface"
+                  className="tag-chip max-w-full wrap-anywhere"
+                >
+                  {label(cfg, "topics", id)}
+                </Badge>
+              ))}
+            </div>
+          )}
           <Button
             variant="outline"
             onClick={() =>
               ask({
-                title: "New topic",
+                title: "New tag",
                 initial: "",
                 action: "Add",
                 submit: async (name) => {
@@ -404,7 +432,7 @@ export function Compose({
             }
           >
             <Plus />
-            New topic
+            New tag
           </Button>
           {pick("progress", "Translation status", [
             "Untranslated",
@@ -443,14 +471,75 @@ export function Compose({
               </Button>
             </>
           )}
+          {a.status === "draft" && (
+            <RelatedContents
+              id={initial.id ?? 0}
+              stage={(draftLinks) => change({ draftLinks })}
+              cfg={cfg}
+              tr={tr}
+            />
+          )}
         </aside>
       </div>
-      <div
-        className="row actions justify-end"
-        aria-label="Editor footer actions"
-      >
-        {actions()}
-      </div>
+      {prompt && (
+        <Modal
+          title={
+            prompt === "discard"
+              ? "Discard everything?"
+              : "Looks like there are unsaved changes."
+          }
+          close={() => confirm(null)}
+        >
+          {prompt === "discard" && (
+            <p>
+              {initial.id
+                ? "This will restore the version you opened."
+                : "This will discard this article, including any draft saved during this session."}
+            </p>
+          )}
+          <div className="row dialog-actions">
+            {prompt === "discard" ? (
+              <Button onClick={() => act("discard")}>Yes</Button>
+            ) : (
+              <>
+                {a.status === "draft" && (
+                  <Button onClick={() => act("draft")}>Save as draft</Button>
+                )}
+                {(a.status !== "draft" || prompt !== "done") && (
+                  <Button variant="outline" onClick={() => act("leave")}>
+                    Exit anyway
+                  </Button>
+                )}
+                {prompt === "done" && (
+                  <Button onClick={() => act("finish")}>Save and exit</Button>
+                )}
+                {prompt !== "done" && a.status !== "draft" && (
+                  <Button onClick={() => act("draft")}>Save and exit</Button>
+                )}
+              </>
+            )}
+            <Button variant="outline" onClick={() => confirm(null)}>
+              I'm not done
+            </Button>
+          </div>
+        </Modal>
+      )}
+      {warnings.length > 0 && (
+        <Modal
+          title="Content warning"
+          timedWarning
+          close={() => setWarnings([])}
+        >
+          <ul className="list-disc space-y-1 pl-5">
+            {warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+          <div className="row dialog-actions">
+            <Button onClick={() => setWarnings([])}>Keep editing</Button>
+          </div>
+        </Modal>
+      )}
       {dialog}
     </>
   );

@@ -19,13 +19,7 @@ const Compose = lazy(() =>
 import { Reader } from "./Reader";
 import { Settings } from "./Settings";
 import { api, report } from "./api";
-import {
-  type Article,
-  type Library,
-  type Config,
-  blank,
-  path,
-} from "./model";
+import { type Article, type Library, type Config, blank, path } from "./model";
 import "./style.css";
 
 function App() {
@@ -42,7 +36,7 @@ function App() {
     show(a);
     edit(editor);
     toggle(translation);
-    history.replaceState(null, "", a?.id ? path(a.id) : "/");
+    history.replaceState(null, "", a?.id ? path(a) : "/");
     scrollTo(0, 0);
   }
   async function open(id: number, draft = false) {
@@ -61,8 +55,14 @@ function App() {
         setLibrary(info);
         set(filters);
         const match =
-          start && location.pathname.match(/^\/articles\/(\d+)\/?$/);
-        if (match) await open(Number(match[1]));
+          start && location.pathname.match(/^\/(articles|works)\/(\d+)\/?$/);
+        if (match)
+          view(
+            await api<Article>("resolve", {
+              kind: match[1] === "works" ? "work" : "article",
+              number: Number(match[2]),
+            }),
+          );
         else view();
       }
     } catch (err) {
@@ -155,7 +155,22 @@ function App() {
               </Button>
               <Button onClick={() => view(blank(cfg), true)}>
                 <Plus />
-                New article
+                Scribe
+              </Button>
+              <Button
+                onClick={() =>
+                  view(
+                    {
+                      ...blank(cfg),
+                      work: true,
+                      postStatus: "Unpublished",
+                      translatedPostStatus: "Unpublished",
+                    },
+                    true,
+                  )
+                }
+              >
+                <Plus /> Compose
               </Button>
             </>
           )}
@@ -177,7 +192,10 @@ function App() {
                 else if (a.status === "draft") {
                   if (a.id) set({ ...filters, status: "draft" });
                   view();
-                } else view(a, false, t);
+                } else {
+                  set({ ...filters, status: a.status });
+                  view(a, false, t);
+                }
               }}
             />
           </Suspense>

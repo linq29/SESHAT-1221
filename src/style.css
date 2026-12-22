@@ -35,6 +35,7 @@
 
 :root {
   --radius: 0;
+  --panel-padding: 24px;
   --background: #f5ece7;
   --foreground: #000;
   --card: #fff;
@@ -125,8 +126,9 @@
   }
 }
 :focus-visible:not(input[type="text"], input[type="search"], textarea, .tiptap) {
-  outline: 3px solid black !important;
-  outline-offset: 3px !important;
+  /* outline: 3px solid black !important;
+  outline-offset: 3px !important; */
+  background-color: var(--accent);
 }
 :where(input[type="text"], input[type="search"], textarea, .tiptap) {
   caret-color: var(--primary);
@@ -185,7 +187,7 @@ main {
 }
 .panel {
   background: white;
-  padding: 24px;
+  padding: var(--panel-padding);
 }
 .banner {
   background: var(--primary);
@@ -203,7 +205,7 @@ main {
 }
 .symbol {
   font:
-    24px/1 "Noto Emoji",
+    1.5rem/1 "Noto Emoji",
     var(--ui);
   vertical-align: middle;
 }
@@ -265,6 +267,21 @@ main {
 .actions {
   margin: 24px 0;
 }
+.warning-countdown {
+  stroke: var(--accent);
+  stroke-dasharray: 1;
+  animation: warning-countdown linear forwards;
+}
+@keyframes warning-countdown {
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .warning-countdown {
+    animation-timing-function: steps(10);
+  }
+}
 .compose,
 .reading {
   display: grid;
@@ -273,6 +290,44 @@ main {
 }
 .compose {
   grid-template-columns: minmax(0, 1fr) 320px;
+}
+.compose > .panel {
+  height: calc(100dvh - 185px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+}
+.editor-actions svg {
+  width: 16px;
+  height: 16px;
+}
+.compose aside button:not([role="option"]):not([aria-pressed="true"]) {
+  background-color: var(--background);
+}
+.compose aside button:enabled:hover,
+.app-dialog button.bg-transparent:enabled:hover {
+  background-color: var(--accent);
+}
+.app-dialog {
+  animation: none;
+}
+.app-dialog button {
+  translate: none;
+  transition-property: color, background-color, box-shadow;
+}
+.app-dialog button:enabled:active {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.app-dialog button:focus-visible {
+  outline: 2px solid black;
+  outline-offset: 2px;
+}
+.dialog-actions {
+  justify-content: flex-end;
+  gap: 16px;
+}
+@media (max-width: 900px) {
+  .compose > .panel { height: 70dvh; }
 }
 .compose label {
   display: grid;
@@ -292,10 +347,14 @@ main {
 .paper input {
   font: 700 24px var(--font-head);
 }
-.date-picker,
-.date-picker .date-control {
+.date-picker {
+  grid-template-columns: minmax(0, 1fr);
+}
+.date-picker[data-slot="popover-content"],
+.date-picker[data-slot="popover-content"] .date-control {
   font-family: "IBM Plex Sans", var(--ui);
   font-size: max(10pt, 0.875rem);
+  line-height: 1.5;
 }
 .toolbar {
   position: sticky;
@@ -342,7 +401,7 @@ article h1 {
   padding-block: 1em;
   white-space: pre-wrap;
 }
-.topic-chip {
+.tag-chip {
   border-radius: 999px;
 }
 .page-top {
@@ -395,7 +454,8 @@ summary {
   font-size: 1.15em;
 }
 .prose .ProseMirror-selectednode {
-  outline: 3px solid var(--primary);
+  /* outline: 3px solid var(--primary); */
+  background-color: var(--accent);
 }
 .prose {
   font: 18px/1.9 var(--sans);
@@ -450,6 +510,7 @@ article .prose {
   margin: 18px auto;
 }
 .prose figcaption {
+  color: var(--color-muted-foreground);
   font: 14px var(--sans);
   text-align: center;
 }
@@ -561,6 +622,9 @@ article .prose figcaption:empty {
   }
 }
 @media (max-width: 560px) {
+  :root {
+    --panel-padding: 16px;
+  }
   .archive tbody tr td:nth-child(3) {
     flex-basis: 100%;
   }
@@ -577,9 +641,6 @@ article .prose figcaption:empty {
   }
   .row {
     gap: 8px;
-  }
-  .panel {
-    padding: 16px;
   }
   .banner {
     padding: 14px;

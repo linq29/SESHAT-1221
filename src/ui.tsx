@@ -5,6 +5,7 @@ import { Input } from "@/components/retroui/Input";
 import { Button } from "@/components/retroui/Button";
 import { Tooltip } from "@/components/retroui/Tooltip";
 import { Tabs } from "@/components/retroui/Tab";
+import { WarningDismiss } from "@/components/WarningDismiss";
 import { type Config, glyph } from "./model";
 export { Input, Button };
 export { Badge } from "@/components/retroui/Badge";
@@ -98,11 +99,13 @@ export function Modal({
   children,
   close,
   alert,
+  timedWarning,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
   alert?: boolean;
+  timedWarning?: boolean;
 }) {
   return (
     <Dialog
@@ -112,14 +115,15 @@ export function Modal({
       }}
     >
       <Dialog.Content
-        role={alert ? "alertdialog" : "dialog"}
+        role={alert || timedWarning ? "alertdialog" : "dialog"}
         aria-label={title}
-        className="w-[92vw] max-w-lg max-h-[90vh] overflow-y-auto"
+        className="app-dialog w-[92vw] max-w-xl max-h-[90vh] overflow-y-auto"
       >
-        <Dialog.Header>
+        <Dialog.Header className="gap-4 px-5 py-3" asChild={timedWarning}>
           <h2 className="font-bold text-xl">{title}</h2>
+          {timedWarning && <WarningDismiss close={close} />}
         </Dialog.Header>
-        {children}
+        <div className="grid min-w-0 gap-5 p-5">{children}</div>
       </Dialog.Content>
     </Dialog>
   );
@@ -152,6 +156,7 @@ export function useDialog() {
       }}
     >
       <form
+        className="grid gap-5"
         onSubmit={async (e) => {
           e.preventDefault();
           if (busy) return;
@@ -170,7 +175,7 @@ export function useDialog() {
         }}
       >
         {question.initial !== undefined && (
-          <div className="p-5">
+          <div>
             <Input
               autoFocus
               aria-label={question.title}
@@ -184,7 +189,10 @@ export function useDialog() {
             {error}
           </p>
         )}
-        <Dialog.Footer>
+        <Dialog.Footer
+          position="static"
+          className="flex-wrap border-0 min-h-0 p-0 gap-3"
+        >
           <Button
             variant="outline"
             onClick={() => {

@@ -128,21 +128,18 @@ fn remove(db: &Connection, k: &str, id: &Value) -> Result<()> {
                 a["typeId"] != *id,
                 "Reassign this type first, including drafts and trash."
             )
-        } else {
-            ensure!(
-                a["primaryId"] != *id,
-                "Reassign this primary topic first, including drafts and trash."
-            );
-            if array(&a["extraIds"])?.contains(id) {
-                changed.push(i)
-            }
+        } else if a["primaryId"] == *id || array(&a["extraIds"])?.contains(id) {
+            changed.push(i)
         }
     }
     for i in changed {
         let mut a = get(db, i)?;
+        if a["primaryId"] == *id {
+            a["primaryId"] = json!("");
+        }
         a["extraIds"]
             .as_array_mut()
-            .context("Invalid topics")?
+            .context("Invalid tags")?
             .retain(|v| v != id);
         write_doc(db, &mut a)?;
     }
@@ -152,11 +149,45 @@ fn remove(db: &Connection, k: &str, id: &Value) -> Result<()> {
 pub fn configure(db: &Connection, mut cfg: Value, p: Value) -> Result<Value> {
     let k = string(&p["kind"])?;
     ensure!(
-        matches!(k, "types" | "topics" | "sources"),
+        matches!(k, "types" | "topics" | "sources" | "platforms"),
         "Unknown setting"
     );
     let mut items = array(&cfg[k])?.clone();
-    if let Some(order) = p.get("order") {
+    if let Some(source) = p["platform"].as_str() {
+        ensure!(
+            k == "platforms" && items.contains(&json!(source)),
+            "Unknown platform"
+        );
+        if let Some(icon) = p["icon"].as_str() {
+            ensure!(icon.is_empty() || files::valid(icon), "Invalid icon");
+            cfg["platformIcons"][source] = json!(icon);
+        } else {
+            let mut accounts = cfg["accounts"].as_array().cloned().unwrap_or_default();
+            let id = p["accountId"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(token);
+            let prefix = text(&p["prefix"]).trim();
+            ensure!(
+                prefix.is_empty()
+                    || matches!(tauri::Url::parse(prefix), Ok(u) if matches!(u.scheme(),"https"|"http") && u.host().is_some()),
+                "Enter an HTTP or HTTPS publication prefix."
+            );
+            let handle = text(&p["handle"]).trim();
+            ensure!(!handle.is_empty(), "Enter a handle.");
+            accounts.retain(|a| a["id"] != id);
+            ensure!(
+                !accounts
+                    .iter()
+                    .any(|a| a["source"] == source && a["handle"] == handle),
+                "Account already exists."
+            );
+            accounts.push(
+                json!({"id":id,"source":source,"handle":handle,"prefix":prefix,"retired":p["retired"]==true}),
+            );
+            cfg["accounts"] = json!(accounts);
+        }
+    } else if let Some(order) = p.get("order") {
         let ordered = array(order)?;
         let sorted = |values: &Vec<Value>| {
             let mut v = values.clone();
@@ -186,7 +217,22 @@ pub fn configure(db: &Connection, mut cfg: Value, p: Value) -> Result<Value> {
         if !new.is_empty() {
             items.insert(index, json!(new))
         }
-        if k != "sources" {
+        if k == "platforms" && !old.is_empty() {
+            if let Some(accounts) = cfg["accounts"].as_array_mut() {
+                for account in accounts.iter_mut().filter(|a| a["source"] == old) {
+                    ensure!(!new.is_empty(), "Move this platform’s accounts first.");
+                    account["source"] = json!(new);
+                }
+            }
+            if let Some(icons) = cfg["platformIcons"].as_object_mut() {
+                if let Some(icon) = icons.remove(old) {
+                    if !new.is_empty() {
+                        icons.insert(new.into(), icon);
+                    }
+                }
+            }
+        }
+        if matches!(k, "types" | "topics") {
             if old.is_empty() {
                 register(&mut cfg, k, new)
             } else {

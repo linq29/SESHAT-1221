@@ -17,6 +17,7 @@ import {
   label,
   title,
   handleName,
+  publicationUrl,
 } from "./model";
 import { RelatedContents } from "./RelatedContents";
 import { content } from "./content";
@@ -57,7 +58,25 @@ export function Reader({
   const raw = tr ? a.translation : a.body;
   const subtitle = tr ? a.translatedSubtitle : a.subtitle;
   const sns = a.typeId === cfg.categoryIds.types.SNS;
-  const author = (tr ? a.translatedAuthor : a.author)?.trim();
+  const hasTranslation = !!(
+    a.translated ||
+    a.translatedSubtitle ||
+    a.translatedPosts?.length ||
+    a.translatedUrl ||
+    a.translatedDate ||
+    a.translatedSource ||
+    a.translatedAuthor?.trim() ||
+    (a.translation && a.translation !== "<p></p>")
+  );
+  const author = tr
+    ? hasTranslation
+      ? a.translator === "Me"
+        ? "Me"
+        : a.translatedAuthor?.trim() || "Unknown"
+      : ""
+    : a.author?.trim();
+  const posts = (tr ? a.translatedPosts : a.posts) ?? [];
+  const postStatus = tr ? a.translatedPostStatus : a.postStatus;
   const handle = tr ? a.translatedHandle : a.handle;
   const source = (tr ? a.translatedSource : a.source)?.trim();
   const date = (tr ? a.translatedDate : a.date)?.trim();
@@ -68,7 +87,9 @@ export function Reader({
   const creditInTitle = !tr && sns && !a.title.trim();
   const showCredit = creditInTitle ? "" : credit;
   const heading = tr
-    ? a.translated || a.title.trim() || (sns ? "SNS post #" + a.id : "Untitled draft")
+    ? a.translated ||
+      a.title.trim() ||
+      (sns ? "SNS post #" + a.number : "Untitled draft")
     : title(a, cfg);
   const { html, heads } = useMemo(() => {
     const wrap = content(raw, true);
@@ -141,7 +162,7 @@ export function Reader({
       <div className="actions row">
         <Button variant="ghost" onClick={home}>
           <ArrowLeft />
-          Archive
+          {a.work ? "My work" : "Archive"}
         </Button>
         <div className="grow" />
         {trash ? (
@@ -157,14 +178,21 @@ export function Reader({
             <Button
               variant="outline"
               onClick={() =>
-                ask({
-                  title: "Permanently delete this article and its comments?",
-                  action: "Delete permanently",
-                  submit: async () => {
-                    await api("delete", a);
-                    home();
-                  },
-                })
+                api<number>("linkCount", { id: a.id })
+                  .then((count) =>
+                    ask({
+                      title:
+                        "Permanently delete this entry, its comments and " +
+                        count +
+                        " links?",
+                      action: "Delete permanently",
+                      submit: async () => {
+                        await api("delete", a);
+                        home();
+                      },
+                    }),
+                  )
+                  .catch(report)
               }
             >
               <Trash2 />
@@ -203,10 +231,14 @@ export function Reader({
           <div className="row">
             <span className="symbol">{glyph(cfg, a.typeId)}</span>
             <small>
-              {label(cfg, "types", a.typeId)} / {a.lang} · #{a.id}
+              {label(cfg, "types", a.typeId)} / {a.lang} ·{" "}
+              {a.work ? "Work " : ""}
+              {a.number ? "#" + a.number : "Draft"}
             </small>
             <div className="grow" />
             {(tr ||
+              !!a.translatedPosts?.length ||
+              a.translatedPostStatus === "Published" ||
               a.translated ||
               a.translatedSubtitle ||
               a.translatedAuthor?.trim() ||
@@ -227,8 +259,53 @@ export function Reader({
             )}
           </div>
           <h1>{heading}</h1>
+          {a.work && postStatus === "Published" && posts.length > 0 && (
+            <div className="grid gap-2 mb-4">
+              {posts.map((post, i) => {
+                const link = publicationUrl(post, cfg);
+                return (
+                  <div className="row" key={i}>
+                    {(post.handle || post.source) && (
+                      <span>
+                        Published
+                        {post.handle && (
+                          <>
+                            {" "}
+                            by <strong>{post.handle}</strong>
+                          </>
+                        )}
+                        {post.source && (
+                          <>
+                            {" "}
+                            at <strong>{post.source}</strong>
+                          </>
+                        )}
+                      </span>
+                    )}
+                    {post.date && (
+                      <time className="article-date" dateTime={post.date}>
+                        {post.date}
+                      </time>
+                    )}
+                    {link && post.source && (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        onClick={() => openUrl(link).catch(report)}
+                      >
+                        <ExternalLink /> {post.source}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {subtitle && <p className="subtitle">{subtitle}</p>}
-          <div className="row mb-4" hidden={!showCredit && !source && !date && !url}>
+          <div
+            className="row mb-4"
+            hidden={!showCredit && !source && !date && !url}
+          >
             {(showCredit || source) && (
               <span>
                 {showCredit}
@@ -338,7 +415,9 @@ export function Reader({
               </>
             )}
           </section>
-          {a.status === "archive" && a.id && <RelatedContents id={a.id} cfg={cfg} open={openArticle} tr={tr} />}
+          {!trash && a.status !== "draft" && a.id && (
+            <RelatedContents id={a.id} cfg={cfg} open={openArticle} tr={tr} />
+          )}
         </article>
         {toc && (
           <nav>

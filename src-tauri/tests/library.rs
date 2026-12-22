@@ -85,7 +85,7 @@ fn portable_snapshot_and_name_migration() -> Result<()> {
     assert_eq!(files::read(&moved, "/media/test.png")?.1, png);
     assert_eq!(
         run(&moved, "list", json!({}))?["counts"],
-        json!({"archive":1,"draft":1,"trash":1})
+        json!({"archive":1,"work":0,"draft":1,"trash":1})
     );
     let db = Connection::open(moved.join("archive.sqlite3"))?;
     assert_eq!(
@@ -113,7 +113,6 @@ fn stable_ids_and_search() -> Result<()> {
     )?;
     assert_eq!(a["updated"], changed["updated"]);
     assert!(call("save", a).is_err());
-    assert!(topic("One", "").is_err());
     assert_eq!(topic("One", "Two")?["categoryIds"]["topics"]["Two"], *id);
     let mut titled = draft.clone();
     titled["title"] = json!("News");
@@ -156,6 +155,8 @@ fn stable_ids_and_search() -> Result<()> {
         json!({"kind":"types","old":"SNS","new":"Other name"})
     )
     .is_err());
+    topic("Two", "")?;
+    assert_eq!(call("list", json!({}))?["rows"][0]["primaryId"], "");
     let other = topic("", "Disposable")?;
     topic("Disposable", "")?;
     assert_ne!(
@@ -207,5 +208,74 @@ fn existing_type_labels_keep_permanent_ids() -> Result<()> {
     assert_eq!(run(root.path(), "get", json!({"id":doc["id"]}))?, doc);
     init(root.path(), false)?;
     assert_eq!(run(root.path(), "configRead", Value::Null)?, cfg);
+    Ok(())
+}
+
+#[test]
+fn independent_public_numbers_and_references() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    init(root, true)?;
+    let call = |op: &str, p: Value| run(root, op, p);
+    let cfg = call("configRead", json!({}))?;
+    let draft = json!({"status":"draft","title":"Example","typeId":cfg["categoryIds"]["types"]["NEWS"],"extraIds":[],"primaryId":"","body":"<p>Text</p>","comments":[]});
+    let mut article = call("save", draft.clone())?;
+    let mut work = draft.clone();
+    work["work"] = json!(true);
+    let mut work = call("save", work)?;
+    assert!(work["number"].is_null() && article["number"].is_null());
+    init(root, false)?;
+    article["status"] = json!("archive");
+    let article = call("save", article)?;
+    assert_eq!(article["number"], 1);
+    work["draftLinks"] = json!([article["id"]]);
+    let mut work = call("save", work)?;
+    let related = json!({"id":article["id"]});
+    assert_eq!(call("related", related.clone())?, json!([]));
+    work["status"] = json!("work");
+    let work = call("save", work)?;
+    assert_eq!(work["number"], 1);
+    assert_eq!(call("related", related.clone())?[0]["id"], work["id"]);
+    for kind in ["article", "work"] {
+        let entry = call("resolve", json!({"kind":kind,"number":1}))?;
+        assert_eq!(entry["work"] == true, kind == "work");
+    }
+    let mut next = draft;
+    next["status"] = json!("archive");
+    assert_eq!(call("save", next)?["number"], 2);
+    Ok(())
+}
+
+#[test]
+fn publishing_platforms_are_independent_after_upgrade() -> Result<()> {
+    let library = tempdir()?;
+    let root = library.path();
+    init(root, true)?;
+    let mut cfg = run(root, "configRead", Value::Null)?;
+    cfg.as_object_mut().unwrap().remove("platforms");
+    cfg["sources"] = json!(["Shared", "Collection"]);
+    cfg["accounts"] =
+        json!([{"source":"Shared","handle":"writer","id":"a","prefix":"https://example.org/"}]);
+    cfg["platformIcons"] = json!({"Icon only":"/media/icon.png"});
+    Connection::open(root.join("archive.sqlite3"))?
+        .execute("UPDATE settings SET data=?", [&cfg])?;
+    init(root, false)?;
+    let renamed = run(
+        root,
+        "config",
+        json!({"kind":"sources","old":"Shared","new":"News"}),
+    )?;
+    assert_eq!(renamed["accounts"], cfg["accounts"]);
+    assert_eq!(renamed["platforms"], json!(["Icon only", "Shared"]));
+    run(
+        root,
+        "config",
+        json!({"kind":"platforms","old":"Shared","new":"Writing"}),
+    )?;
+    init(root, false)?;
+    let result = run(root, "configRead", Value::Null)?;
+    assert_eq!(result["sources"], json!(["News", "Collection"]));
+    assert_eq!(result["accounts"][0]["source"], "Writing");
+    assert_eq!(result["platformIcons"], cfg["platformIcons"]);
     Ok(())
 }

@@ -30,11 +30,15 @@ Design for three recurring tasks. Make capture quick, make an old clipping easy 
 | `src/style.css`, `index.html`, `public/files.svg` | Tailwind theme, fonts, responsive layout and illustration |
 | `src-tauri/src/main.rs` | Desktop integration, native pickers, library preference and local image protocol |
 | `src-tauri/src/lib.rs`, `categories.rs`, `files.rs` | SQLite transactions and list assembly, category migration, uploads and ZIP snapshots |
-| `src-tauri/src/search.rs` | Author and title search and topic filtering |
+| `src-tauri/src/search.rs` | Author and title search and tag filtering |
 | `src-tauri/icon.png`, `src-tauri/icons/` | Source artwork and generated desktop icons |
 | `src-tauri/tauri.conf.json`, `src-tauri/capabilities/` | Window, packaging and permissions |
 
-Work from the project root. Use `npm ci`, `npm run build`, `npm test` and `npm run test:ui`. The UI test uses Chrome with intercepted requests and a Rust example restricted to a temporary library. Use `npm run dev -- --library PATH` for a native disposable session. Keep assets in the Vite build and use the native WebView. After each feature update, run `npm run pack` to build, verify and replace the macOS app. Build a Windows installer after an update only when the owner explicitly requests one. Test releases on both target systems where available. See README for packaging commands.
+Work from the project root. Use `npm ci`, `npm run build`, `npm test` and `npm run test:ui`. The UI test uses Chrome with intercepted requests and a Rust example restricted to a temporary library. Use `npm run dev -- --library PATH` for a native disposable session. Keep assets in the Vite build and use the native WebView. Build a Windows installer after an update only when the owner explicitly requests one. Test releases on both target systems where available. See README for packaging commands.
+
+### `update` trigger
+
+When the owner sends `update` as a standalone request, read the root `update.md` in full. Check each item against the current implementation, tests and applicable Library migration records. Implement pending items, preserve existing work and verify the results. Follow the owner's latest decisions and the explicit exceptions in that file over older defaults below. Report blockers promptly and continue independent work. Record verified completion and remaining issues in `update.md`. Never repeat a completed one-time migration or apply personal data changes to another Library. Follow the release steps in that file when the update is complete.
 
 ### `pack` trigger
 
@@ -46,7 +50,7 @@ Use the RetroUI light theme with a teal primary color, square corners, black 2px
 
 - Keep the shell at `min(1190px, 92%)` as a baseline. The editor has a 320px details column. The reading grid allows up to 830px for the article including padding and reserves at least 200px for a visible side-by-side contents column. Both use a 24px gap.
 - At 900px and below, stack editor and reader columns, move contents above the article and wrap list rows. At 560px and below, tighten controls and reduce prose to 16px. Test just above and below both breakpoints.
-- Scope changes carefully. The archive uses Badge for topic chips while pasted prose uses `em` for emphasis. Keep `[hidden]` effective when changing flex or grid layouts. Preserve the sticky toolbar, visible save state and reachable action buttons.
+- Scope changes carefully. The archive uses Badge for tag chips while pasted prose uses `em` for emphasis. Keep `[hidden]` effective when changing flex or grid layouts. Preserve the sticky toolbar, visible save state and reachable action buttons.
 - Text fields and the rich-text editor use the primary teal caret. Focused text fields tint their existing border and omit the outer focus outline.
 
 ### Typography and language
@@ -68,22 +72,24 @@ Share prose spacing and formatting between the reader and Tiptap through `.prose
 
 ## Product behavior to preserve during redesigns
 
-- Archive is home. Keep the column order `TYPE · TAG · TITLE · AUTHOR · PUBLISHED · ADDED · LANG`. TAG shows the primary topic as a pill. AUTHOR shows the author or falls back to the source. Keep filters in Type, Topic, Language and Added order. ADDED shows the local date of the first save, including drafts. Covers are optional. Keep extra topics and full metadata in the reader. Default order is pinned first, then newest additions.
+- Archive is home. Keep the column order `TYPE · TAG · TITLE · AUTHOR · PUBLISHED · ADDED · LANG`. TAG shows the primary tag as a pill. AUTHOR shows the author or falls back to the source. Keep filters in Type, Tag, Language and Added order. ADDED shows the local date of the first save, including drafts. Covers are optional. Keep extra tags and full metadata in the reader. Default order is pinned first, then newest additions.
 - Above 900px, center both headers and values for TYPE, PUBLISHED, ADDED and LANG. Also center the TAG and TITLE headers. Size the TAG column to its content with 1em padding on each side. Limit chips to 6em, truncate with an ellipsis and expose the full label on hover.
-- The default mappings are 💬 SNS, 📰 NEWS, 🎙 INTV, 📝 REVW, 📓 JOUR, 📚 REF and 📄 Other. Custom types use 📄. Keep Settings, the type filter and the editor in sync. Use permanent IDs for article types, primary topics and additional topics. Rename labels in settings without rewriting articles or changing type icons. Never reuse deleted IDs. Reassign affected articles, drafts and trash before removing a type. Keep SNS fixed because it has special title and author rules.
-- Keep Related Contents titles on one line. Use an ellipsis for overflow, expose the full title on hover and keep the remove icon on the right.
+- The default mappings are 💬 SNS, 📰 NEWS, 🎙 INTV, 📝 REVW, 📓 JOUR, 📚 REF and 📄 Other. Custom types use 📄. Keep Settings, the type filter and the editor in sync. Use permanent IDs for article types, primary tags and additional tags. Rename labels in settings without rewriting articles or changing type icons. Never reuse deleted IDs. Reassign affected articles, drafts and trash before removing a type. Keep SNS fixed because it has special title and author rules.
+- Keep Related Articles titles on one line. Use an ellipsis for overflow, expose the full title on hover and keep the remove icon on the right.
 - Fit the Archive TITLE preview to one line in the available column width, allowing space for the pin. Use CSS ellipsis on overflow and expose the full title on hover and to assistive technology.
 - Untitled SNS posts show author or handle, with a post number as fallback. Display handles with one leading `@`. Preserve SNS line breaks and blank lines. Never generate a title or excerpt from the body.
-- Keep Settings in TYPE, TOPIC, SOURCE order and open TYPE first. Save drag and keyboard ordering per library. Keep SNS first with the same 56px minimum row height as its peers. Use labeled icons for rename and remove. Default new articles to the first non-SNS type when available.
+- Keep Settings in TYPE, TAG, SOURCE, ACCOUNTS order and open TYPE first. Save drag and keyboard ordering per library. Keep SNS first with the same 56px minimum row height as its peers. Use labeled icons for rename and remove. Default new articles to the first non-SNS type when available.
 - Search authors, original and translated titles and subtitles. Use the existing article summaries so older libraries do not need a search index rebuild.
-- Require one primary topic for archived articles. Allow additional topics and incomplete drafts. Keep frequent sources selectable and allow manual entry through Other. A duplicate URL triggers an inline notice without blocking save.
+- Allow optional primary and additional tags and incomplete drafts. Match preset sources while typing and accept manual values. A duplicate URL triggers an inline notice without blocking save.
 - Keep Original and Translation independently editable and readable, one at a time. Each language may have its own optional subtitle, URL, author, source, publication date and SNS handle. The reader omits empty attribution fields for the selected language. In the byline, join author and bold source with “ via ” when both are present. Both share multiple private comments with creation and edit dates. Comment changes leave the article edit date intact.
-- Preserve autosave, drafts, pinning, reversible trash and explicit permanent deletion. Back keeps the current edits. Cancel restores the article or draft to the state it had when the editor opened, including changes written by autosave. Done saves to the archive. The wordmark returns to Archive, and Page Top appears after scrolling. Keep failure messages visible and avoid losing edits when switching tabs.
+- Scribe creates Archive articles. Compose creates My work entries. Keep public article and work numbers independent of each other and of internal draft keys. Use /articles/ and /works/ routes. Preserve legacy article links.
+- Save both languages and Details together with one manual Save button. Align Done with the right edge of Details and use uppercase teal status text. Back returns with saved edits and prompts for unsaved input. Discard restores the opening snapshot. Exit anyway keeps manual saves. Done finishes to the appropriate list. Preserve drafts, pinning, reversible trash, explicit permanent deletion, unsaved input on errors and independent scroll positions.
+- Each work language owns a Publish Status and dated publication records. Display records only for Published, and omit source buttons for blank Post IDs. Keep publishing platforms under ACCOUNTS independent of collection sources. Select configured accounts only. Store accounts and source icons per Library. Keep translator choices Me and Others, rendering missing third-party names as Unknown. Works reference archived articles and generate Referenced by on those articles. Share links and comments between languages.
 
 ## Before handing off a visual change
 
 1. Check empty and populated archives, long multilingual titles, a pinned article and an untitled SNS post. Confirm all seven fields remain legible without page-wide horizontal scrolling.
-2. Check desktop and narrow tablet layouts. Use Playwright for the 390px mobile check because the desktop window has a 640px minimum width. Tab through controls and verify focus, hover, pressed, selected and disabled states.
+2. Check desktop and narrow tablet layouts. The application minimum width is 50% of the current display. Prioritize desktop layouts and independent text and Details scrolling. Tab through controls and verify focus, hover, pressed, selected and disabled states.
 3. Paste a formatted article with mixed scripts, nested headings, emphasis, a quote and an image. Verify that the pasted image is stored locally. Insert and caption an image manually, compare editor and reader, switch languages and follow a contents link near the end of the article.
 4. Verify existing clippings still render offline. If storage or paths changed, run `npm test` and reopen an extracted test backup in another folder.
 5. Distinguish browser checks from native macOS and Windows tests. Report any unverified behavior. Update this guide when a deliberate design decision changes the baseline.

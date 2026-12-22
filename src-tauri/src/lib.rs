@@ -58,8 +58,23 @@ pub fn init(root: &Path, create: bool) -> Result<()> {
     let db = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     db.prepare("SELECT id,doc,summary FROM articles")?;
     categories::migrate(&db, config(&db)?)?;
+    let mut settings = config(&db)?;
+    if settings["platforms"].is_null() {
+        // Older libraries shared the source list. Only accounts and icons identify publishing platforms.
+        let mut platforms = std::collections::BTreeSet::new();
+        if let Some(accounts) = settings["accounts"].as_array() {
+            for account in accounts {
+                platforms.insert(string(&account["source"])?);
+            }
+        }
+        if let Some(icons) = settings["platformIcons"].as_object() {
+            platforms.extend(icons.keys().map(String::as_str));
+        }
+        settings["platforms"] = json!(platforms);
+        db.execute("UPDATE settings SET data=?", [&settings])?;
+    }
     let cfg = config(&db)?;
-    for k in ["types", "topics", "sources"] {
+    for k in ["types", "topics", "sources", "platforms"] {
         array(&cfg[k])?;
     }
     ensure!(cfg["types"][0] == "SNS", "Invalid library settings");
@@ -74,6 +89,32 @@ pub fn init(root: &Path, create: bool) -> Result<()> {
         second_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
         PRIMARY KEY(first_id, second_id), CHECK(first_id < second_id)
     ); CREATE INDEX IF NOT EXISTS related_second ON related_articles(second_id, first_id);",
+    )?;
+    // Internal row IDs survive draft promotion. Public numbers belong to separate sequences.
+    if !db.table_exists(None, "public_ids")? {
+        db.execute_batch("
+            CREATE TABLE counters(kind TEXT PRIMARY KEY, last INTEGER NOT NULL);
+            INSERT INTO counters VALUES ('article',coalesce((SELECT max(id) FROM articles),0)),('work',0);
+            CREATE TABLE public_ids(
+                row_id INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL, number INTEGER NOT NULL, UNIQUE(kind,number)
+            );
+            INSERT INTO public_ids SELECT id,'article',id FROM articles
+                WHERE json_extract(summary,'$.status')='archive'
+                OR (json_extract(summary,'$.before')='archive' AND json_extract(summary,'$.status')='trash');
+            UPDATE articles SET doc=json_set(doc,'$.number',id),summary=json_set(summary,'$.number',id)
+                WHERE id IN (SELECT row_id FROM public_ids);
+        ")?;
+        if db.table_exists(None, "sqlite_sequence")? {
+            db.execute("UPDATE counters SET last=max(last,coalesce((SELECT seq FROM sqlite_sequence WHERE name='articles'),0)) WHERE kind='article'",[])?;
+        }
+    }
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS link_order(
+        owner INTEGER REFERENCES articles(id) ON DELETE CASCADE,
+        target INTEGER REFERENCES articles(id) ON DELETE CASCADE,
+        position INTEGER, PRIMARY KEY(owner,target)
+    );",
     )?;
     db.commit()?;
     Ok(())
@@ -139,19 +180,42 @@ fn untitled_sns(cfg: &Value, a: &Value) -> bool {
 }
 
 fn save(db: &Connection, cfg: &Value, mut a: Value, old: &Value) -> Result<Value> {
-    for key in ["url", "translatedUrl"] {
+    let mut issues = Vec::new();
+    if !old.is_null() {
+        a["work"] = old["work"].clone();
+    }
+    a["number"] = old["number"].clone();
+    for key in ["posts", "translatedPosts"] {
+        if let Some(posts) = a[key].as_array() {
+            for post in posts {
+                let url = text(&post["url"]).trim();
+                if !url.is_empty()
+                    && !matches!(tauri::Url::parse(url),Ok(u) if matches!(u.scheme(),"http"|"https"))
+                {
+                    issues.push("Enter an HTTP or HTTPS publication URL.");
+                }
+            }
+        }
+    }
+    for (key, message) in [
+        ("url", "Enter an HTTP or HTTPS URL for the original."),
+        (
+            "translatedUrl",
+            "Enter an HTTP or HTTPS URL for the translation.",
+        ),
+    ] {
         let url = text(&a[key]).trim();
-        ensure!(
-            url.is_empty()
-                || matches!(tauri::Url::parse(url),Ok(u) if matches!(u.scheme(),"http"|"https")),
-            "Use an http or https URL."
-        );
+        if !url.is_empty()
+            && !matches!(tauri::Url::parse(url), Ok(u) if matches!(u.scheme(), "http" | "https"))
+        {
+            issues.push(message);
+        }
         if a.get(key).is_some() {
             a[key] = json!(url);
         }
     }
     ensure!(
-        matches!(text(&a["status"]), "archive" | "draft" | "trash"),
+        matches!(text(&a["status"]), "archive" | "work" | "draft" | "trash"),
         "Invalid status"
     );
     let has = |k: &str, id: &Value| {
@@ -164,24 +228,30 @@ fn save(db: &Connection, cfg: &Value, mut a: Value, old: &Value) -> Result<Value
         has("types", &a["typeId"]) && (primary == "" || has("topics", &primary)),
         "Unknown category"
     );
-    let extras = a["extraIds"].as_array_mut().context("Missing topics")?;
+    let extras = a["extraIds"].as_array_mut().context("Missing tags")?;
     extras.retain(|v| *v != primary);
-    ensure!(extras.iter().all(|v| has("topics", v)), "Unknown topic");
+    ensure!(extras.iter().all(|v| has("topics", v)), "Unknown tag");
     for k in ["body", "translation"] {
         if old[k] != a[k] {
             a[k] = json!(clean(text(&a[k])))
         }
     }
-    if a["status"] == "archive" {
+    if a["status"] == "archive" || a["status"] == "work" {
         ensure!(
-            primary != ""
-                && (untitled_sns(cfg, &a) || !text(&a["title"]).trim().is_empty())
-                && (!plain_text(&a["body"]).trim().is_empty()
-                    || text(&a["body"]).contains("<img src=")
-                    || text(&a["body"]).contains(" src=\"/media/")),
-            "Add a primary topic, original content and a title (optional for SNS)."
+            (a["status"] == "work") == (a["work"] == true),
+            "Invalid destination"
         );
+        if !untitled_sns(cfg, &a) && text(&a["title"]).trim().is_empty() {
+            issues.push("Add an original title.");
+        }
+        if plain_text(&a["body"]).trim().is_empty()
+            && !text(&a["body"]).contains("<img src=")
+            && !text(&a["body"]).contains(" src=\"/media/")
+        {
+            issues.push("Add original content.");
+        }
     }
+    ensure!(issues.is_empty(), "Content warning\n{}", issues.join("\n"));
     if old.is_null() {
         db.execute("INSERT INTO articles DEFAULT VALUES", [])?;
         a["id"] = json!(db.last_insert_rowid());
@@ -191,15 +261,73 @@ fn save(db: &Connection, cfg: &Value, mut a: Value, old: &Value) -> Result<Value
         a["updated"] = old["updated"].clone();
         a["comments"] = old["comments"].clone();
     }
-    if old.is_null() || EDITABLE.split_whitespace().any(|k| a[k] != old[k]) {
+    if a["number"].is_null() && (a["status"] == "archive" || a["status"] == "work") {
+        let kind = if a["work"] == true { "work" } else { "article" };
+        db.execute("UPDATE counters SET last=last+1 WHERE kind=?", [kind])?;
+        let number: i64 =
+            db.query_row("SELECT last FROM counters WHERE kind=?", [kind], |row| {
+                row.get(0)
+            })?;
+        db.execute(
+            "INSERT INTO public_ids VALUES(?,?,?)",
+            params![a["id"], kind, number],
+        )?;
+        a["number"] = json!(number);
+    }
+    if old.is_null()
+        || EDITABLE
+            .split_whitespace()
+            .chain([
+                "translator",
+                "posts",
+                "translatedPosts",
+                "postStatus",
+                "translatedPostStatus",
+            ])
+            .any(|k| a[k] != old[k])
+    {
         a["updated"] = json!(now());
     }
     if a["status"] == "trash" && old["status"] != "trash" {
         a["before"] = old["status"].clone();
         a["deleted"] = json!(now());
     }
+    if (old["status"] == "draft" || old.is_null()) && a["status"] != "trash" {
+        sync_draft_links(db, &mut a)?;
+    }
     write_doc(db, &mut a)?;
     Ok(a)
+}
+fn sync_draft_links(db: &Connection, a: &mut Value) -> Result<()> {
+    let Some(ids) = a["draftLinks"].as_array() else {
+        return Ok(());
+    };
+    let id = a["id"].as_i64().context("Missing draft")?;
+    db.execute(
+        "DELETE FROM related_articles WHERE first_id=?1 OR second_id=?1",
+        [id],
+    )?;
+    db.execute("DELETE FROM link_order WHERE owner=?", [id])?;
+    for (position, value) in ids.iter().enumerate() {
+        let target = value.as_i64().context("Invalid link")?;
+        let other = get(db, target)?;
+        ensure!(
+            target != id && other["work"] != true && other["number"].is_number(),
+            "Invalid reference"
+        );
+        db.execute(
+            "INSERT INTO related_articles VALUES(?,?)",
+            [id.min(target), id.max(target)],
+        )?;
+        db.execute(
+            "INSERT INTO link_order VALUES(?,?,?)",
+            params![id, target, position as i64],
+        )?;
+    }
+    if a["status"] != "draft" {
+        a.as_object_mut().unwrap().remove("draftLinks");
+    }
+    Ok(())
 }
 fn related(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     use unicode_casefold::UnicodeCaseFold;
@@ -209,11 +337,32 @@ fn related(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         "SELECT EXISTS(SELECT 1 FROM articles WHERE id=? AND json_extract(summary,'$.status')='archive')",
         [id], |row| row.get::<_, bool>(0))
     };
-    ensure!(archived(id)?, "Article is not archived");
+    let owner = if id == 0 && op == "relatedSearch" {
+        Value::Null
+    } else {
+        get(db, id)?
+    };
+    if op == "linkCount" {
+        return Ok(json!(db.query_row(
+            "SELECT count(*) FROM related_articles WHERE first_id=?1 OR second_id=?1",
+            [id],
+            |row| row.get::<_, i64>(0)
+        )?));
+    }
+    ensure!(owner["status"] != "trash", "Restore this entry first.");
+    if op == "orderLinks" {
+        for (position, target) in array(&p["order"])?.iter().enumerate() {
+            db.execute(
+                "INSERT OR REPLACE INTO link_order VALUES(?,?,?)",
+                params![id, target, position as i64],
+            )?;
+        }
+        return Ok(Value::Null);
+    }
     if matches!(op, "relate" | "unrelate") {
         let target = p["target"].as_i64().context("Missing related article ID")?;
         ensure!(
-            id != target && archived(target)?,
+            id != target && (op == "unrelate" || archived(target)?),
             "Choose another archived article"
         );
         let pair = [id.min(target), id.max(target)];
@@ -223,6 +372,10 @@ fn related(db: &Connection, op: &str, p: &Value) -> Result<Value> {
                 pair,
             )?;
         } else {
+            db.execute(
+                "DELETE FROM link_order WHERE (owner=?1 AND target=?2) OR (owner=?2 AND target=?1)",
+                pair,
+            )?;
             db.execute(
                 "DELETE FROM related_articles WHERE first_id=? AND second_id=?",
                 pair,
@@ -238,23 +391,35 @@ fn related(db: &Connection, op: &str, p: &Value) -> Result<Value> {
         return Ok(json!([]));
     }
     let membership = if searching { "NOT IN" } else { "IN" };
-    let sql = format!("SELECT id,summary FROM articles WHERE id!=?1 AND id {membership} ({neighbors}) AND json_extract(summary,'$.status')='archive' ORDER BY (id=?2) DESC,id DESC");
+    let condition = if searching {
+        "json_extract(summary,'$.status')='archive'"
+    } else {
+        "json_extract(summary,'$.number') IS NOT NULL"
+    };
+    let sql = format!("SELECT json_extract(summary,'$.number'),summary FROM articles LEFT JOIN link_order ON owner=?1 AND target=id WHERE id!=?1 AND id {membership} ({neighbors}) AND {condition} ORDER BY (json_extract(summary,'$.number')=?2) DESC,position IS NULL,position,id DESC");
     let mut stmt = db.prepare(&sql)?;
     let mut results = Vec::new();
     for row in stmt.query_map(params![id, number], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, Value>(1)?))
+        Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Value>(1)?))
     })? {
         let (candidate, summary) = row?;
         if !searching
-            || Some(candidate) == number
-            || ["title", "subtitle", "translated", "translatedSubtitle"]
-                .iter()
-                .any(|key| {
-                    text(&summary[key])
-                        .case_fold()
-                        .collect::<String>()
-                        .contains(&term)
-                })
+            || candidate == number
+            || [
+                "title",
+                "subtitle",
+                "translated",
+                "translatedSubtitle",
+                "author",
+                "translatedAuthor",
+            ]
+            .iter()
+            .any(|key| {
+                text(&summary[key])
+                    .case_fold()
+                    .collect::<String>()
+                    .contains(&term)
+            })
         {
             results.push(summary);
             if searching && results.len() == 30 {
@@ -264,9 +429,21 @@ fn related(db: &Connection, op: &str, p: &Value) -> Result<Value> {
     }
     Ok(json!(results))
 }
+fn publication_date(a: &Value) -> &str {
+    if a["work"] == true {
+        return a["posts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| text(&p["date"]))
+            .max()
+            .unwrap_or("");
+    }
+    text(&a["date"])
+}
 fn list(db: &Connection, p: &Value) -> Result<Value> {
     let query = search::Query::new(text(&p["q"]));
-    let mut counts = json!({"archive":0,"draft":0,"trash":0});
+    let mut counts = json!({"archive":0,"work":0,"draft":0,"trash":0});
     let mut rows = vec![];
     let mut stmt = db.prepare("SELECT summary FROM articles ORDER BY id DESC")?;
     for row in stmt.query_map([], |r| r.get::<_, Value>(0))? {
@@ -291,7 +468,7 @@ fn list(db: &Connection, p: &Value) -> Result<Value> {
     rows.sort_by(|a, b| {
         text(&b["pin"]).cmp(text(&a["pin"])).then_with(|| {
             if p["sort"] == "Published" {
-                text(&b["date"]).cmp(text(&a["date"]))
+                publication_date(b).cmp(publication_date(a))
             } else {
                 std::cmp::Ordering::Equal
             }
@@ -370,11 +547,18 @@ fn run_operation(
     })?;
     let cfg = config(&db)?;
     let result = match op {
-        "related" | "relatedSearch" | "relate" | "unrelate" => related(&db, op, &p)?,
+        "linkCount" | "orderLinks" | "related" | "relatedSearch" | "relate" | "unrelate" => related(&db, op, &p)?,
+        "resolve" => {
+            let number=p["number"].as_i64().context("Missing number")?;
+            let kind=string(&p["kind"])?;
+            let id:i64=db.query_row("SELECT row_id FROM public_ids WHERE kind=? AND number=?",params![kind,number],|row|row.get(0))
+                .or_else(|_| db.query_row("SELECT id FROM articles WHERE id=? AND ?='article' AND json_extract(summary,'$.legacyArticle')=1",params![number,kind],|row|row.get(0)))?;
+            get(&db,id)?
+        }
         "configRead" => cfg,
         "list" => list(&db, &p)?,
         "duplicate" => db.query_row(
-            "SELECT max(id) FROM articles WHERE id!=? AND (?2 = json_extract(summary,'$.url') OR ?2 = json_extract(summary,'$.translatedUrl'))",
+            "SELECT max(json_extract(summary,'$.number')) FROM articles WHERE id!=? AND (?2 = json_extract(summary,'$.url') OR ?2 = json_extract(summary,'$.translatedUrl'))",
             params![p["id"].as_i64().unwrap_or_default(), string(&p["url"])?],
             |r| r.get::<_, Value>(0),
         )?,
@@ -409,11 +593,21 @@ fn run_operation(
                         Value::Null
                     } else {
                         let mut restored = session.initial.clone();
+                        if restored["status"]=="draft" {
+                            if restored["draftLinks"].is_null(){restored["draftLinks"]=json!([]);}
+                            sync_draft_links(&db,&mut restored)?;
+                        }
                         write_doc(&db, &mut restored)?;
                         restored
                     }
                 }
                 "delete" if a["status"] == "trash" => {
+                    let mut stmt=db.prepare("SELECT doc FROM articles WHERE id IN (SELECT owner FROM link_order WHERE target=?) AND json_type(doc,'$.draftLinks')='array'")?;
+                    let drafts=stmt.query_map([id],|row|row.get::<_,Value>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                    for mut draft in drafts{
+                        draft["draftLinks"].as_array_mut().unwrap().retain(|v| *v!=id);
+                        write_doc(&db,&mut draft)?;
+                    }
                     db.execute("DELETE FROM articles WHERE id=?", [id])?;
                     Value::Null
                 }

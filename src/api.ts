@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { toast } from "sonner";
+export { report } from "./components/WarningDismiss";
 
 export const media = (s: string) =>
   /^\/media\/[\w-]+\.(png|jpe?g|webp|avif|gif)$/.test(s)
@@ -7,9 +7,6 @@ export const media = (s: string) =>
     : "";
 export const api = <T>(op: string, p: unknown = {}) =>
   invoke<T>("archive", { op, p });
-export const report = (err: unknown) => {
-  toast.error(String(err), { duration: Infinity, closeButton: true });
-};
 export async function upload(file: File) {
   if (file.size > 20000000) throw Error("Image exceeds 20 MB.");
   const data = await new Promise<string>((resolve, reject) => {

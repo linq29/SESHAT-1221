@@ -44,7 +44,7 @@ export function DatePicker({
 
   return (
     <div className="date-picker grid gap-1.5">
-      <span className="font-semibold">Published</span>
+      <span className="font-semibold">Publish date</span>
       <Popover
         open={open}
         onOpenChange={(next) => {
@@ -64,33 +64,37 @@ export function DatePicker({
               className="date-control justify-between"
             />
           }
-          aria-label="Published date"
+          aria-label="Publish date"
         >
           {value || "Choose a date"}
           <CalendarDays />
         </Popover.Trigger>
         <Popover.Content
           className="date-picker"
-          aria-label="Choose published date"
+          aria-label="Choose publish date"
         >
           <form
             className="flex gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              const date = new Date(`${entry}T12:00:00`);
+              const normalized = entry.replace(
+                /^(\d{4})(\d{2})(\d{2})$/,
+                "$1-$2-$3",
+              );
+              const date = new Date(`${normalized}T12:00:00`);
               if (
-                /^\d{4}-\d{2}-\d{2}$/.test(entry) &&
+                /^\d{4}-\d{2}-\d{2}$/.test(normalized) &&
                 !Number.isNaN(date.getTime()) &&
                 date.getFullYear() > 0 &&
-                isoDate(date) === entry
+                isoDate(date) === normalized
               )
-                choose(entry);
+                choose(normalized);
               else setError(true);
             }}
           >
             <Input
               className="date-control min-w-0"
-              aria-label="Date (YYYY-MM-DD)"
+              aria-label="Date (YYYY-MM-DD or YYYYMMDD)"
               placeholder="YYYY-MM-DD"
               value={entry}
               onChange={(event) => {
@@ -104,7 +108,7 @@ export function DatePicker({
           </form>
           {error && (
             <p role="alert" className="mt-2">
-              Enter a valid date as YYYY-MM-DD.
+              Enter a valid date in YYYY-MM-DD or YYYYMMDD format.
             </p>
           )}
           <div className="row my-3 justify-between">

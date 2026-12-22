@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Archive as Box,
   FilePenLine,
+  BookOpen,
   Trash2,
   Search,
   Pin,
@@ -99,7 +100,12 @@ export function Archive({
       clearTimeout(timer);
     };
   }, [f, cfg]);
-  const names = { archive: "Archive", draft: "Drafts", trash: "Trash" };
+  const names = {
+    archive: "Archive",
+    work: "My work",
+    draft: "Drafts",
+    trash: "Trash",
+  };
   return (
     <>
       <section className="banner">
@@ -113,7 +119,7 @@ export function Archive({
         value={f.status}
         change={(s) => patch({ status: s as Status })}
         items={Object.fromEntries(
-          [Box, FilePenLine, Trash2].map((Icon, i) => {
+          [Box, BookOpen, FilePenLine, Trash2].map((Icon, i) => {
             const k = Object.keys(names)[i] as Status;
             return [
               k,
@@ -147,9 +153,9 @@ export function Archive({
           change={(typeId) => patch({ typeId })}
         />
         <Pick
-          name="Topic"
+          name="Tag"
           value={f.topicId}
-          empty="All topics"
+          empty="All tags"
           options={cfg.topics}
           cfg={cfg}
           kind="topics"
@@ -200,7 +206,9 @@ export function Archive({
                 <Table.Body>
                   {data.rows.map((a) => {
                     const fullTitle = title(a, cfg);
-                    const author = a.author?.trim() || a.source || "—";
+                    const author = a.work
+                      ? a.posts?.[0]?.handle || "Me"
+                      : a.author?.trim() || a.source || "—";
                     const topic = label(cfg, "topics", a.primaryId),
                       type = label(cfg, "types", a.typeId);
                     return (
@@ -221,7 +229,7 @@ export function Archive({
                             <Badge
                               size="sm"
                               variant="outline"
-                              className="topic-chip"
+                              className="tag-chip"
                               title={topic}
                             >
                               <span className="truncate max-w-[6em]">
@@ -233,7 +241,7 @@ export function Archive({
                         <Table.Cell>
                           <div
                             className={
-                              a.status === "archive"
+                              a.status === "archive" || a.status === "work"
                                 ? "archive-title"
                                 : "wrapped-title"
                             }
@@ -247,7 +255,7 @@ export function Archive({
                             <a
                               title={fullTitle}
                               aria-label={fullTitle}
-                              href={path(a.id!)}
+                              href={path(a)}
                               onClick={(e) => e.preventDefault()}
                               lang={langs[a.lang]}
                             >
@@ -260,7 +268,14 @@ export function Archive({
                             {author}
                           </span>
                         </Table.Cell>
-                        <Table.Cell>{a.date || "—"}</Table.Cell>
+                        <Table.Cell>
+                          {(a.work
+                            ? a.posts
+                                ?.map((post) => post.date)
+                                .sort()
+                                .at(-1)
+                            : a.date) || "—"}
+                        </Table.Cell>
                         <Table.Cell>
                           {a.created ? added.format(new Date(a.created)) : "—"}
                         </Table.Cell>

@@ -22,8 +22,10 @@ import {
   Link2,
   Images,
   Minus,
-  Undo,
-  Redo,
+  Underline,
+  Strikethrough,
+  Superscript as SupIcon,
+  Subscript as SubIcon,
   Ellipsis,
   type LucideIcon,
 } from "lucide-react";
@@ -66,10 +68,6 @@ const extensions = [
   extra("figcaption", "inline*", false),
 ];
 const more = {
-  Underline: "toggleUnderline",
-  Strike: "toggleStrike",
-  Superscript: "toggleSuperscript",
-  Subscript: "toggleSubscript",
   Code: "toggleCode",
   "Code block": "toggleCodeBlock",
 } as const;
@@ -84,6 +82,10 @@ function Toolbar({ ed, insert }: { ed: Editor; insert: (f: File) => void }) {
   const controls: [LucideIcon, string, () => void][] = [
     [Bold, "Bold", () => chain().toggleBold().run()],
     [Italic, "Italic", () => chain().toggleItalic().run()],
+    [Underline, "Underline", () => chain().toggleUnderline().run()],
+    [Strikethrough, "Strikethrough", () => chain().toggleStrike().run()],
+    [SupIcon, "Superscript", () => chain().toggleSuperscript().run()],
+    [SubIcon, "Subscript", () => chain().toggleSubscript().run()],
     [Quote, "Quote", () => chain().toggleBlockquote().run()],
     [List, "Bullet list", () => chain().toggleBulletList().run()],
     [ListOrdered, "Ordered list", () => chain().toggleOrderedList().run()],
@@ -105,18 +107,16 @@ function Toolbar({ ed, insert }: { ed: Editor; insert: (f: File) => void }) {
     ],
     [Images, "Insert image", () => file.current?.click()],
     [Minus, "Horizontal rule", () => chain().setHorizontalRule().run()],
-    [Undo, "Undo", () => chain().undo().run()],
-    [Redo, "Redo", () => chain().redo().run()],
   ];
   return (
     <div className="toolbar row" role="toolbar" aria-label="Formatting">
-      <div className="w-36">
+      <div className="w-28">
         <Pick
           name="Text style"
-          value={style ? "H" + style : "Paragraph"}
-          options={["Paragraph", "H2", "H3", "H4", "H5", "H6"]}
+          value={style ? "H" + style : "Para."}
+          options={["Para.", "H2", "H3", "H4", "H5", "H6"]}
           change={(s) =>
-            s === "Paragraph"
+            s === "Para."
               ? chain().setParagraph().run()
               : chain()
                   .setHeading({ level: Number(s[1]) as 2 | 3 | 4 | 5 | 6 })
@@ -286,9 +286,25 @@ export function RichText({
     onUpdate: ({ editor }) => current.current.change(editor.getHTML()),
     editorProps: {
       handleDOMEvents: {
-        paste(_, event) {
+        paste(view, event) {
           const d = event.clipboardData;
           if (!d) return false;
+          const plain = d.getData("text/plain");
+          if (view.state.selection.$from.parent.type.name === "figcaption") {
+            event.preventDefault();
+            if (plain) {
+              const text = view.state.schema.text(
+                plain.replace(/\r\n?|\n/g, " "),
+              );
+              view.dispatch(
+                view.state.tr
+                  .replaceSelectionWith(text, false)
+                  .setMeta("preventAutolink", true)
+                  .scrollIntoView(),
+              );
+            }
+            return true;
+          }
           const html = d.getData("text/html");
           if (html) {
             event.preventDefault();
@@ -353,12 +369,11 @@ export function RichText({
             else put();
             return true;
           }
-          if (d.files.length && !d.getData("text/plain")) {
+          if (d.files.length && !plain) {
             event.preventDefault();
             insert(Array.from(d.files));
             return true;
           }
-          const plain = d.getData("text/plain");
           if (current.current.sns && /[\r\n]/.test(plain) && editor) {
             event.preventDefault();
             editor.commands.insertContent(
