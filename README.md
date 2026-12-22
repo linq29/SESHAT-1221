@@ -1,66 +1,120 @@
 # SESHAT-1221
 
-> This is a pure vibe-coding project and, while I try my best to follow through on the details and new features, it's very possible that essential issues have slipped my mind.
+> This project is pure vibe-coding. While I do my best to keep track of all the little details as I add features, but I may have missed something big.
 
-> README.md is also still under construction 'cause I haven't had time to work on it (yet) after three sleepless nights sorri
+> This README is still under construction, too. After three sleepless nights, I owe it another pass (and myself a nap). sorri
 
-SESHAT-1221 is a private desktop clipping archive for macOS and Windows. You can save original articles, translations, pictures and dated comments, then carry the library between computers. The Tauri 2 application embeds the React UI and talks directly to Rust and SQLite. It works offline. Google Fonts are optional.
+## About
 
-## Open the app
+**SESHAT-1221** is a private, offline-friendly desktop archive for macOS and Windows. Save articles alongside their translations, pictures and dated comments. Write your own pieces, too, and take the whole library with you when you switch computers.
 
-- On macOS, copy SESHAT-1221.app to Applications and double-click it. The local build in `dist/SESHAT-1221.app` targets Apple silicon.
-- On Windows x64, extract the entire Windows archive to a local folder and double-click `SESHAT-1221.exe`. Keep `WebView2Loader.dll` beside the executable for the portable GNU build. The machine needs the Microsoft Edge WebView2 Runtime. Install it before going offline if it is missing.
+**What's in the name?**
 
-No terminal, web server, external browser or Python installation is required to use SESHAT-1221. Source links open in the system browser when you choose them. Builds made locally are for private use and have no publisher certificate.
+- **SESHAT:** the ancient Egyptian goddess of writing and record-keeping.
+- **1221:** Codex and I started this project on 21 December (12/21). I like that 1221 reads the same forwards and backwards. To me, it captures the balance between taking knowledge in and putting it back out into the world.
 
-## Open or move a library
+## Stack
 
-On first use, select an existing library or a new empty folder. Click the folder name in the header to change libraries. Cancel leaves the previous selection intact. If the saved database is missing, SESHAT-1221 asks again. Each computer remembers its own path under macOS Application Support or Windows Local AppData. The application continues to use `BENTEN-1221/library.json` so existing library selections carry over after the rename.
+**Front end**
 
-```text
-Seshat Library/
-├── archive.sqlite3
-└── media/
-```
+- React + TypeScript, built with Vite
+- Tailwind CSS for styling
+- Tiptap for the editor
+- Lucide for icons
+- [RetroUI](https://github.com/neobrutalism/neobrutalism/tree/d5fbc0e823bb66575f5372c3df03ee43be45c91b/components/retroui) components (MIT, source and notice in `src/components/retroui/`)
 
-Back up the old library before upgrading. The existing schema, article IDs, category IDs, relative image paths and article URLs continue to work. Libraries that predate permanent category IDs get an atomic one-time conversion when opened. There is no import step.
+**Back end**
 
-Wait for Saved, finish image imports, leave the editor and quit before moving the entire folder. Use one device at a time. Never merge separately edited copies. Keep the library outside application, build and distribution folders. SESHAT-1221 has no login or encryption. Protect your files and backups accordingly.
+- Tauri 2 (desktop shell)
+- Rust
+- SQLite, plus a local `media/` folder for images
 
-## Back up and restore
+The app talks to Rust through Tauri and runs without a web server. If Google Fonts are unavailable, it uses system fonts.
 
-Choose Backup and save the ZIP to a separate location. It contains a SQLite snapshot and local media, including drafts, trash and images retained after deletion. To restore an old or new ZIP, extract it into a fresh folder, click the library name and select the folder directly containing archive.sqlite3. Only open trusted libraries.
+## Development
 
-## Capture and read
+Ongoing since 21 December 2026.
 
-- Use Scribe for Archive articles and Compose for My work. Save writes both languages and all Details together. The first manual save creates a draft. Done assigns a permanent number in the destination list. Primary tags are optional.
-- Discard restores the version you opened, including undoing manual saves from this session. For new entries this removes the draft. Exit anyway keeps the most recent manual saves. Failed saves keep the editor open.
-- Paste formatted content into Original or Translation. Clipboard images and accessible public image URLs are imported into local media. Headings H2–H6 generate independent contents lists. Auto requires two headings, Always one. Review pasted headings and tables. Unsupported embeds, scripts and site styling are removed. Use the style menu to fix headings.
-- Use the image button or drag a local image into the editor. Write a caption below an inline image. Images up to 20 MB and 40 megapixels are accepted. No remote image links are needed for reading.
-- Settings groups tags, article types and frequent sources under TYPE, TAG and SOURCE. Drag a handle or focus it and use the up and down arrows to reorder items. Each library remembers its order. SNS stays first in TYPE. Type and tag names can change without changing article assignments or type icons. Reassign articles, drafts and trash before removing a type. SNS is built in because it has special title and author rules. Renaming a source shortcut leaves archived source names intact. Type a custom source directly or select a suggested name. Under ACCOUNTS, select a publishing platform to manage its Icons field and configure handles and URL prefixes. Choose a saved account for each publication.
-- Added shows the local date of the first save, including drafts. Published shows the publication date entered in Details.
-- Search matches authors, original and translated titles and subtitles. Existing libraries use these fields as soon as they open. An untitled SNS post displays its author or handle. Pin, comments, trash and restore are on the reading page. Trash has no automatic expiry.
-- Collected originals and translations have independent attribution. Choose Me or Others for the translator. A blank third-party name displays as Unknown. Each language of a work has its own Publish Status and publication records with a platform, account, generated link, post ID and date. The reader shows published records and hides source buttons for blank post IDs. SNS posts can also store a separate translation handle. Empty attribution fields are omitted in the reader. Comments are shared. Saving an existing article updates it directly. There is no version history. Use Backup before large edits.
+## Main features
 
-In Related Articles, search by number, author or title and choose Add. Drag the handle or use the arrow keys to reorder. Links between collected articles are mutual. A work citing an article appears under Referenced by on that article.
+**Archive**
 
-## Build from source
+- Save articles locally, complete with formatting and images.
+- Organise them by type, tag and source, and link related articles.
+- Search by author, title or subtitle.
 
-Use Node.js 24, npm, stable Rust with Cargo, and the Tauri 2 platform toolchain. Use Xcode Command Line Tools on macOS or Visual Studio C++ Build Tools and WebView2 on Windows. Run these commands in the project root.
+**Translations**
+
+- Keep both versions in one entry and switch between **Original** and **Translation** to read or edit them.
+- Credit the author and translator separately.
+
+**My work**
+
+- Write your own pieces, with drafts and permanent numbering.
+- Cite collected articles, which then show where they've been referenced.
+
+**Posting tracker**
+
+- Record where each language version has been published.
+- Track the platform, account, date and post ID for each post. Set a URL prefix for the account and the app builds the link from the post ID.
+
+## How to use it
+
+### Open the app
+
+- **macOS (Apple silicon):** copy `SESHAT-1221.app` to Applications and double-click it. If you ran `npm run pack`, look in `dist/`.
+- **Windows (x64):** run the installer or extract the entire portable ZIP and open `SESHAT-1221.exe`.
+  - For the portable build, keep `WebView2Loader.dll` next to the executable.
+  - Install the Microsoft Edge WebView2 Runtime first if it's missing.
+- Local builds are for private use and have no publisher certificate.
+
+### Set up your library
+
+- If prompted, pick an existing library or an empty folder. Each computer remembers its own choice.
+- Click the folder name in the header to switch libraries.
+- Upgrading? Back up your old library first. No import step needed.
+
+### Add entries
+
+- Use **Scribe** for Archive articles and **Compose** for My work.
+- **Save** keeps your progress. For a new entry, the first manual save creates a draft.
+- To finish a draft, click **Done** and choose **Save and exit** if prompted. The entry gets a permanent number when you finish it. Archive and My work have separate numbering.
+- **Discard** restores the entry as it was when you opened it, even after a manual save. If you started a new draft this session, it deletes that draft.
+- **Exit anyway** keeps your latest manual save.
+
+### Add images
+
+- Paste from the clipboard, drag a file in, or use the image button.
+- Limit: 20 MB and 40 megapixels per image.
+
+### Back up and restore
+
+- **Back up:** choose **Backup** and save the ZIP somewhere separate.
+- **Restore:** extract it into a fresh folder, then select the folder that directly contains `archive.sqlite3`.
+- Only open libraries you trust.
+
+### Move between computers
+
+- Let image imports finish, click **Save** if needed and wait for **SAVED**. Leave the editor and quit the app.
+- Move the entire library folder, including `archive.sqlite3` and `media/`.
+- Use one device at a time, and never merge separately edited copies.
+- Keep the library outside the app, build and distribution folders.
+
+> **Heads-up:** there's no login or encryption, so protect your files and backups.
+
+### Build from source
+
+I use Node.js 24 with npm and stable Rust with Cargo. You'll also need Xcode Command Line Tools on macOS or Visual Studio C++ Build Tools and WebView2 on Windows.
 
 ```sh
-npm ci
-npm run build
-npm test
-npm run dev
+npm ci          # install dependencies
+npm run build   # build the front end
+npm test        # run the Rust tests
+npm run dev     # start the app
 ```
 
-Development builds load the compiled Vite output locally. Restart after frontend changes. To open a disposable library, run `npm run dev -- --library /absolute/path/to/empty-folder`. The application also accepts `--choose-library` to replace the default. A session started with `--library PATH` skips the preference file at startup.
-
-| Command | Output |
-| --- | --- |
-| `npm run pack` on macOS | Builds the app, verifies startup with a disposable library, and replaces `dist/SESHAT-1221.app` |
-| `npm run desktop -- --bundles nsis` on Windows | Windows installer under `src-tauri/target/release/bundle/nsis/` |
-| `npm run test:ui` with Chrome installed | Playwright checks against Rust using a disposable database and an in-process test bridge |
-
-The frontend uses TypeScript, Tailwind CSS, Tiptap, Lucide and [RetroUI](https://github.com/neobrutalism/neobrutalism/tree/d5fbc0e823bb66575f5372c3df03ee43be45c91b/components/retroui). Component sources and their MIT notice are in `src/components/retroui/`. Destructive confirmations use RetroUI Dialog with alert dialog semantics. Pagination uses RetroUI buttons.
+- Rerun `npm run dev` after front-end changes. It rebuilds the UI before launching the app.
+- Try a throwaway library: `npm run dev -- --library /absolute/path/to/empty-folder`
+- Package for macOS: `npm run pack`
+- Build the Windows installer on Windows: `npm run desktop -- --bundles nsis`
+- UI tests (require Chrome): `npm run test:ui`
