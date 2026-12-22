@@ -9,9 +9,11 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { api, report } from "./api";
+import { api } from "./api";
+import { report } from "./components/WarningDismiss";
 import {
   type Config,
+  type Filters,
   type Results,
   type Status,
   title,
@@ -22,8 +24,8 @@ import {
 } from "./model";
 import { Table } from "@/components/retroui/Table";
 import { Badge, Button, Input, Pick, Switch, Tip } from "./ui";
-export const filters = {
-  status: "archive" as Status,
+export const filters: Filters = {
+  status: "archive",
   q: "",
   topicId: "",
   typeId: "",
@@ -31,7 +33,7 @@ export const filters = {
   sort: "Added",
   page: 0,
 };
-type Filters = typeof filters;
+const pageSize = 40;
 const added = new Intl.DateTimeFormat("sv-SE");
 function Pagination({
   page,
@@ -45,7 +47,7 @@ function Pagination({
   return (
     <nav className="row justify-end my-6" aria-label="Pagination">
       <small>
-        {page * 40 + 1}–{Math.min(total, (page + 1) * 40)} of {total}
+        {page * pageSize + 1}–{Math.min(total, (page + 1) * pageSize)} of {total}
       </small>
       <Button
         disabled={!page}
@@ -57,7 +59,7 @@ function Pagination({
         <ChevronLeft />
       </Button>
       <Button
-        disabled={(page + 1) * 40 >= total}
+        disabled={(page + 1) * pageSize >= total}
         size="icon"
         variant="outline"
         aria-label="Next page"
@@ -85,11 +87,11 @@ export function Archive({
     let alive = true;
     const timer = setTimeout(
       () =>
-        api<Results>("list", f)
+        api("list", f)
           .then((r) => {
             if (!alive) return;
             if (!r.rows.length && f.page)
-              patch({ page: Math.max(0, Math.ceil(r.total / 40) - 1) });
+              patch({ page: Math.max(0, Math.ceil(r.total / pageSize) - 1) });
             else show(r);
           })
           .catch(report),
@@ -172,7 +174,7 @@ export function Archive({
           name="Sort"
           value={f.sort}
           options={["Added", "Published"]}
-          change={(sort) => patch({ sort })}
+          change={(sort) => patch({ sort: sort as Filters["sort"] })}
         />
       </div>
       {data &&

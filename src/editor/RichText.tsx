@@ -32,7 +32,8 @@ import {
 import { Menu } from "@/components/retroui/Menu";
 import { Button, Pick, Tip, useDialog } from "../ui";
 import { content, pasted } from "../content";
-import { media, report } from "../api";
+import { media } from "../api";
+import { report } from "../components/WarningDismiss";
 function extra(name: string, content: string, inline = true) {
   return Node.create({
     name,

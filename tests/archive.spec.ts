@@ -276,14 +276,17 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await paste("<h2>开篇</h2><p>翻译。</p><h3>结束</h3>");
     await btn("Save").click();
     await expect(page.getByText("SAVED", { exact: true })).toBeVisible();
+    await expect(page.getByText("SAVED", { exact: true })).toHaveCSS("color", "rgb(90, 90, 90)");
     await widths();
     await btn("Done").first().click();
     await expect(page.locator("article")).toHaveAttribute("lang", "zh-CN");
-    await expect(page.locator("article .subtitle")).toHaveText("译文副标题");
-    await expect(
-      page.getByText("Translation Author via Bilibili"),
-    ).toBeVisible();
-    await expect(page.getByText("Example Author via Zenn")).toHaveCount(0);
+    await expect(page.locator("article h1 + .subtitle")).toHaveText("译文副标题");
+    await expect(page.locator("article .subtitle + .row > button:first-child")).toHaveText("Source");
+    await expect(page.locator("article .tag-chip").first()).toHaveCSS("border-top", "2px solid rgb(0, 0, 0)");
+    const metadata = page.locator("article .reader-meta");
+    await expect(metadata.locator(":scope > *")).toHaveText([
+      "Source", "Translation Author", "Bilibili", "2026-12-21",
+    ]);
     await expect(page.locator("article time")).toHaveAttribute(
       "datetime",
       "2026-12-21",
@@ -310,7 +313,8 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await expect(page.locator("article .subtitle")).toHaveText(
       "Secondary title",
     );
-    await expect(page.getByText("Example Author via Zenn")).toBeVisible();
+    await expect(metadata.locator("span + strong")).toHaveText("Zenn");
+    await expect(metadata.locator(":scope > span")).toHaveText("Example Author");
     await expect(page.getByText("Zenn", { exact: true })).toHaveCSS(
       "font-weight",
       "700",
@@ -660,12 +664,15 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await btn("Done").click();
     await expect(page).toHaveURL(/works\/1\/$/);
     await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
-    await expect(page.getByText(/Published by/)).toHaveCount(0);
+    await expect(page.getByText(/Published as/)).toHaveCount(0);
     await tab("Original").click();
     await expect(
-      page.getByText("Published by example_writer at Zenn"),
+      page.getByText("Published as example_writer at Zenn"),
     ).toBeVisible();
-    await expect(btn("Zenn")).toBeVisible();
+    await expect(btn("Source")).toBeVisible();
+    await expect(metadata.locator("button:first-child + span")).toHaveText(
+      "Published as example_writer at Zenn",
+    );
     await findRelated.fill("#1");
     await related.getByRole("button", { name: /^Add #1/ }).click();
     await related.getByRole("link", { name: /^#1/ }).click();
@@ -679,9 +686,9 @@ test("capture, read, manage and restore offline", async ({ page }) => {
     await btn("Done").click();
     await btn("Exit anyway").click();
     await expect(page.locator("article h1")).toHaveText("Saved work");
-    await expect(btn("Zenn")).toHaveCount(0);
+    await expect(btn("Source")).toHaveCount(0);
     await expect(
-      page.getByText("Published by example_writer at Zenn"),
+      page.getByText("Published as example_writer at Zenn"),
     ).toBeVisible();
     await btn("Backup").click();
     const backupWarning = page.locator(

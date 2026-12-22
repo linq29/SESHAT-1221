@@ -4,7 +4,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import { Plus, Save, Images, Check, Trash2, ArrowLeft } from "lucide-react";
 import { Checkbox } from "@/components/retroui/Checkbox";
 import { Popover } from "@/components/retroui/Popover";
-import { api, media, report, upload } from "../api";
+import { api, media, upload } from "../api";
+import { report } from "../components/WarningDismiss";
 import { type Article, type Config, langs, label } from "../model";
 import { Badge, Button, Input, Modal, Pick, Switch, useDialog } from "../ui";
 import { RichText, type ImportImage } from "./RichText";
@@ -72,7 +73,7 @@ export function Compose({
       if (action === "discard") {
         result =
           saved !== initial && saved.id
-            ? ((await api<Article | null>("cancelEdit", {
+            ? ((await api("cancelEdit", {
                 session,
                 id: saved.id,
                 revision: saved.revision,
@@ -80,10 +81,10 @@ export function Compose({
             : initial;
       } else if (action !== "leave") {
         const finish = action === "finish";
-        const article = finish
+        const article: Article = finish
           ? { ...a, status: a.work ? "work" : "archive" }
           : a;
-        result = await api<Article>("editSave", { session, finish, article });
+        result = await api("editSave", { session, finish, article });
         remember(result);
         if (action === "save") {
           show(result);
@@ -141,7 +142,7 @@ export function Compose({
     notice(null);
     const timer = setTimeout(() => {
       if (url)
-        api<number | null>("duplicate", { url, id: a.id })
+        api("duplicate", { url, id: a.id })
           .then((id) => {
             if (active) notice(id);
           })
@@ -156,7 +157,7 @@ export function Compose({
     count(++data.pending);
     try {
       return typeof source === "string"
-        ? await api<string>("importImage", { url: source })
+        ? await api("importImage", { url: source })
         : await upload(source);
     } catch (err) {
       report("Image not saved. " + String(err));
@@ -225,7 +226,7 @@ export function Compose({
         >
           <ArrowLeft /> Back
         </Button>
-        <small role="status" className="grow text-right text-teal-700">
+        <small role="status" className="grow text-right text-muted-foreground">
           {pending
             ? "SAVING IMAGES…"
             : busy
@@ -415,7 +416,7 @@ export function Compose({
                 initial: "",
                 action: "Add",
                 submit: async (name) => {
-                  const config = await api<Config>("config", {
+                  const config = await api("config", {
                     kind: "topics",
                     old: "",
                     new: name,

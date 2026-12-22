@@ -386,7 +386,7 @@ article h1 {
   margin: 24px 0 12px;
 }
 .subtitle {
-  font: 500 1.1rem/1.75 var(--font-head);
+  font: 700 1.275rem/1.75 var(--font-head);
   margin: 0.25em 0 0.75em;
 }
 .article-date,
@@ -402,6 +402,8 @@ article h1 {
   white-space: pre-wrap;
 }
 .tag-chip {
+  outline: none;
+  border: 2px solid var(--border);
   border-radius: 999px;
 }
 .page-top {

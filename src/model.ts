@@ -22,6 +22,15 @@ export type Config = Record<Kind, string[]> & {
 };
 export type Library = { library: string; config: Config };
 export type Status = "archive" | "work" | "draft" | "trash";
+export type Filters = {
+  status: Status;
+  q: string;
+  topicId: string;
+  typeId: string;
+  lang: string;
+  sort: "Added" | "Published";
+  page: number;
+};
 export type Article = {
   id?: number;
   number?: number;

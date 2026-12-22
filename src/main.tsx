@@ -18,7 +18,8 @@ const Compose = lazy(() =>
 );
 import { Reader } from "./Reader";
 import { Settings } from "./Settings";
-import { api, report } from "./api";
+import { api } from "./api";
+import { report } from "./components/WarningDismiss";
 import { type Article, type Library, type Config, blank, path } from "./model";
 import "./style.css";
 
@@ -41,7 +42,7 @@ function App() {
   }
   async function open(id: number, draft = false) {
     try {
-      const a = await api<Article>("get", { id });
+      const a = await api("get", { id });
       view(a, draft && a.status === "draft");
     } catch (err) {
       report(err);
@@ -50,7 +51,7 @@ function App() {
   async function choose(start = false) {
     wait(true);
     try {
-      const info = await api<Library | null>(start ? "start" : "choose");
+      const info = await api(start ? "start" : "choose");
       if (info) {
         setLibrary(info);
         set(filters);
@@ -58,7 +59,7 @@ function App() {
           start && location.pathname.match(/^\/(articles|works)\/(\d+)\/?$/);
         if (match)
           view(
-            await api<Article>("resolve", {
+            await api("resolve", {
               kind: match[1] === "works" ? "work" : "article",
               number: Number(match[2]),
             }),
@@ -102,7 +103,7 @@ function App() {
   async function backup() {
     const id = toast.loading("Preparing backup…");
     try {
-      if (await api<boolean>("backup")) toast.success("Backup saved");
+      if (await api("backup")) toast.success("Backup saved");
     } catch (err) {
       report(err);
     } finally {
@@ -237,7 +238,7 @@ function App() {
           update={(config) => {
             configure(config);
             if (article?.id)
-              api<Article>("get", { id: article.id }).then(show).catch(report);
+              api("get", { id: article.id }).then(show).catch(report);
             set({
               ...f,
               page: 0,

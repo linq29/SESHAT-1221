@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { GripVertical, Trash2 } from "lucide-react";
-import { api, report } from "./api";
+import { api, type RelatedBrief } from "./api";
+import { report } from "./components/WarningDismiss";
 import { type Brief, type Config, path, title } from "./model";
 import { Button, Input, Tip } from "./ui";
 
@@ -17,15 +18,15 @@ export function RelatedContents({
   open?: (id: number) => void;
   tr: boolean;
 }) {
-  const [links, setLinks] = useState<Brief[]>([]);
+  const [links, setLinks] = useState<RelatedBrief[]>([]);
   const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState<Brief[] | null>(null);
+  const [matches, setMatches] = useState<RelatedBrief[] | null>(null);
   const [version, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
     if (!id) return;
-    api<Brief[]>("related", { id })
+    api("related", { id })
       .then((rows) => {
         if (active) setLinks(rows);
       })
@@ -38,7 +39,7 @@ export function RelatedContents({
     let active = true;
     if (!query.trim()) return;
     const timer = setTimeout(() => {
-      api<Brief[]>("relatedSearch", { id: stage ? 0 : id, q: query })
+      api("relatedSearch", { id: stage ? 0 : id, q: query })
         .then((rows) => {
           if (active)
             setMatches(
@@ -61,7 +62,7 @@ export function RelatedContents({
             ? [...links, matches!.find((a) => a.id === target)!]
             : links.filter((a) => a.id !== target);
         setLinks(next);
-        stage(next.map((a) => a.id!));
+        stage(next.map((a) => a.id));
       } else await api(op, { id, target });
       setQuery("");
       setMatches(null);
@@ -80,7 +81,7 @@ export function RelatedContents({
     order.splice(to, 0, ...order.splice(from, 1));
     if (stage) {
       setLinks(order.map((id) => articles.find((a) => a.id === id)!));
-      stage(order as number[]);
+      stage(order);
       return;
     }
     setBusy(true);
@@ -138,7 +139,7 @@ export function RelatedContents({
             onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              if (a.status !== "trash") open?.(a.id!);
+              if (a.status !== "trash") open?.(a.id);
             }}
           >
             {caption(a)}
@@ -149,7 +150,7 @@ export function RelatedContents({
               variant="ghost"
               disabled={busy}
               aria-label={"Remove link to " + caption(a)}
-              onClick={() => change("unrelate", a.id!)}
+            onClick={() => change("unrelate", a.id)}
             >
               <Trash2 />
             </Button>
@@ -176,7 +177,7 @@ export function RelatedContents({
           disabled={busy}
           className="min-w-0 max-w-full justify-self-start text-left"
           title={caption(a)}
-          onClick={() => change("relate", a.id!)}
+          onClick={() => change("relate", a.id)}
         >
           <span className="truncate">Add {caption(a)}</span>
         </Button>
@@ -192,7 +193,7 @@ export function RelatedContents({
               href={a.status !== "trash" ? path(a) : undefined}
               onClick={(e) => {
                 e.preventDefault();
-                if (a.status !== "trash") open?.(a.id!);
+                if (a.status !== "trash") open?.(a.id);
               }}
             >
               {caption(a)}

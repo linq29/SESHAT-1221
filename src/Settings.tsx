@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { GripVertical, Pencil, Trash2, Plus, Lock } from "lucide-react";
 import { Accounts } from "./Publishing";
-import { api, report } from "./api";
+import { api, type ConfigChange } from "./api";
+import { report } from "./components/WarningDismiss";
 import { glyph, type Kind, type Config } from "./model";
 import { Modal, Switch, Button, Input, Tip, useDialog } from "./ui";
 export function Settings({
@@ -21,8 +22,8 @@ export function Settings({
   const kind = tab === "accounts" ? "platforms" : tab;
   const items = cfg[kind],
     first = kind === "types" ? 1 : 0;
-  async function configure(data: object) {
-    update(await api<Config>("config", { kind, ...data }));
+  async function configure(data: ConfigChange) {
+    update(await api("config", { kind, ...data }));
   }
   async function move(i: number, j: number) {
     if (i === j || Math.min(i, j) < first || Math.max(i, j) >= items.length)

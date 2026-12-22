@@ -8,7 +8,8 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, media, report } from "./api";
+import { api, media } from "./api";
+import { report } from "./components/WarningDismiss";
 import {
   type Article,
   type Config,
@@ -141,13 +142,13 @@ export function Reader({
     return () => window.removeEventListener("scroll", track);
   }, [heads, toc, tr]);
   async function save(p: Partial<Article>) {
-    const result = await api<Article>("save", { ...a, ...p });
+    const result = await api("save", { ...a, ...p });
     if (result.status === "trash") home();
     else update(result);
   }
   async function comment(i: number, text: string) {
     update(
-      await api<Article>("comment", {
+      await api("comment", {
         id: a.id,
         revision: a.revision,
         index: i,
@@ -177,8 +178,9 @@ export function Reader({
             </Button>
             <Button
               variant="outline"
-              onClick={() =>
-                api<number>("linkCount", { id: a.id })
+              onClick={() => {
+                if (a.id === undefined) return;
+                return api("linkCount", { id: a.id })
                   .then((count) =>
                     ask({
                       title:
@@ -192,8 +194,8 @@ export function Reader({
                       },
                     }),
                   )
-                  .catch(report)
-              }
+                  .catch(report);
+              }}
             >
               <Trash2 />
               Delete permanently
@@ -259,19 +261,29 @@ export function Reader({
             )}
           </div>
           <h1>{heading}</h1>
+          {subtitle && <p className="subtitle">{subtitle}</p>}
           {a.work && postStatus === "Published" && posts.length > 0 && (
             <div className="grid gap-2 mb-4">
               {posts.map((post, i) => {
                 const link = publicationUrl(post, cfg);
                 return (
-                  <div className="row" key={i}>
+                  <div className="row reader-meta" key={i}>
+                    {link && post.source && (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        onClick={() => openUrl(link).catch(report)}
+                      >
+                        <ExternalLink /> Source
+                      </Button>
+                    )}
                     {(post.handle || post.source) && (
                       <span>
                         Published
                         {post.handle && (
                           <>
                             {" "}
-                            by <strong>{post.handle}</strong>
+                            as <strong>{post.handle}</strong>
                           </>
                         )}
                         {post.source && (
@@ -287,53 +299,40 @@ export function Reader({
                         {post.date}
                       </time>
                     )}
-                    {link && post.source && (
-                      <Button
-                        variant="link"
-                        size="sm"
-                        onClick={() => openUrl(link).catch(report)}
-                      >
-                        <ExternalLink /> {post.source}
-                      </Button>
-                    )}
                   </div>
                 );
               })}
             </div>
           )}
-          {subtitle && <p className="subtitle">{subtitle}</p>}
-          <div
-            className="row mb-4"
-            hidden={!showCredit && !source && !date && !url}
-          >
-            {(showCredit || source) && (
-              <span>
-                {showCredit}
-                {showCredit && source && " via "}
-                {source && <strong>{source}</strong>}
-              </span>
-            )}
-            {date && (
-              <time className="article-date" dateTime={date}>
-                {date}
-              </time>
-            )}
-            {url && (
-              <Button
-                variant="link"
-                size="sm"
-                onClick={() => openUrl(url).catch(report)}
-              >
-                <ExternalLink />
-                Source
-              </Button>
-            )}
-          </div>
+          {a.work && tr && author && (
+            <p className="mb-4">Translated by <span>{author}</span></p>
+          )}
+          {!a.work && (url || showCredit || source || date) && (
+            <div className="row reader-meta mb-4">
+              {url && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => openUrl(url).catch(report)}
+                >
+                  <ExternalLink />
+                  Source
+                </Button>
+              )}
+              {showCredit && <span>{showCredit}</span>}
+              {source && <strong>{source}</strong>}
+              {date && (
+                <time className="article-date" dateTime={date}>
+                  {date}
+                </time>
+              )}
+            </div>
+          )}
           <div className="row">
             {[a.primaryId, ...a.extraIds].filter(Boolean).map((id) => (
               <Badge
                 key={id}
-                className="topic-chip"
+                className="tag-chip max-w-full wrap-anywhere"
                 variant={id === a.primaryId ? "surface" : "outline"}
               >
                 {label(cfg, "topics", id)}

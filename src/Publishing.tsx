@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
-import { media, report, upload } from "./api";
+import { media, upload, type ConfigChange } from "./api";
+import { report } from "./components/WarningDismiss";
 import type { Account, Article, Config, Publication } from "./model";
 import { Select } from "@/components/retroui/Select";
 import { Input, Button, Pick, useDialog } from "./ui";
@@ -261,7 +262,7 @@ export function Accounts({
   save,
 }: {
   cfg: Config;
-  save: (p: object) => Promise<void>;
+  save: (p: ConfigChange) => Promise<void>;
 }) {
   const [edit, set] = useState<Partial<Account>>({});
   const { ask, dialog } = useDialog();
@@ -384,17 +385,19 @@ export function Accounts({
       </label>
       <Button
         disabled={!edit.source || !edit.handle?.trim()}
-        onClick={() =>
-          save({
-            platform: edit.source,
+        onClick={() => {
+          const { source, handle } = edit;
+          if (!source || !handle?.trim()) return;
+          return save({
+            platform: source,
             accountId: edit.id,
             prefix: edit.prefix ?? "",
-            handle: edit.handle,
+            handle,
             retired: edit.retired,
           })
             .then(() => set({}))
-            .catch(report)
-        }
+            .catch(report);
+        }}
       >
         {edit.id ? "Save account" : "Add account"}
       </Button>
